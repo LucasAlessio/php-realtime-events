@@ -128,7 +128,7 @@ async function main(): Promise<void> {
 
 	const gateway = await createGateway({
 		httpServer,
-		jwtSecret: JWT_SECRET,
+		jwtKey,
 		corsOrigins: ["http://localhost:5173"],
 		logger: silentLogger,
 	});
