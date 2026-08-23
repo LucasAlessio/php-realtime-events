@@ -6,3 +6,7 @@
 .env.local
 *.log
 apps/playground
+# ...exceto o manifest: `pnpm install --frozen-lockfile` no Dockerfile
+# precisa do package.json de todo workspace listado no lockfile, mesmo os
+# que não entram na imagem final.
+!apps/playground/package.json

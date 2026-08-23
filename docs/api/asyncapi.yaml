@@ -1,0 +1,153 @@
+asyncapi: 3.1.0
+info:
+  title: Realtime Events — Socket.IO API
+  version: 0.1.0
+  description: |-
+    Entrega de notificações do backend PHP para o front, via Socket.IO. Gerado a partir do registry de eventos por apps/server/scripts/generate-api-docs.mts; não editar à mão.
+
+    Três detalhes do ciclo de vida da conexão que não aparecem no payload de
+    nenhuma mensagem, mas quebram em produção se reimplementados no olho:
+
+    1. O token deve ser buscado de novo a cada (re)conexão — nunca cacheie um
+       token fixo. Ele expira (10 min é o TTL emitido pelo PHP hoje) e uma
+       reconexão com token vencido cai em TOKEN_EXPIRED.
+    2. Salas do Socket.IO não sobrevivem a uma reconexão: reenvie
+       `realtime:subscribe` para cada entidade de interesse sempre que a conexão
+       voltar a ficar pronta, não só na primeira vez.
+    3. Use UM listener em `realtime:event` e distribua por `type` no seu lado —
+       não crie um listener por tipo de notificação; o servidor só emite neste
+       único canal.
+
+    A implementação de referência (`apps/playground/src/realtime/` neste
+    repositório) faz as três coisas; vale copiar o padrão em vez de reescrevê-lo.
+
+    `userIds` e `entity` na audiência do envelope de ingestão são aditivos e
+    RESTRINGEM a entrega: a sala do tenant inteiro só é usada como fallback
+    quando NENHUM dos dois está presente. Ao entrar, todo socket autenticado já
+    entra automaticamente em `tenant:<tenantId>` e `tenant:<tenantId>:user:<userId>`
+    — sem ação do cliente. Salas de entidade (`tenant:<tenantId>:<entityType>:<entityId>`)
+    exigem `realtime:subscribe`.
+servers:
+  development:
+    host: localhost:4000
+    protocol: socket.io
+    description: HTTP e Socket.IO compartilham a mesma porta. O token JWT vai em `socket.handshake.auth.token` — no payload de auth do handshake do Socket.IO, NÃO em um header HTTP nem em query string.
+    security:
+      - $ref: "#/components/securitySchemes/jwtHandshake"
+channels:
+  realtimeEvent:
+    address: realtime:event
+    description: Server -> client. Canal único para toda notificação; `type` no payload discrimina o evento.
+    messages:
+      OrderUpdatedClientEvent:
+        $ref: "#/components/messages/OrderUpdatedClientEvent"
+  realtimeSubscribe:
+    address: realtime:subscribe
+    description: Client -> server. Assina a sala de uma entidade específica dentro do tenant do token.
+    messages:
+      subscribePayload:
+        $ref: "#/components/messages/subscribePayload"
+  realtimeUnsubscribe:
+    address: realtime:unsubscribe
+    description: Client -> server. Sai da sala de uma entidade específica.
+    messages:
+      subscribePayload:
+        $ref: "#/components/messages/subscribePayload"
+operations:
+  receiveRealtimeEvent:
+    action: receive
+    channel:
+      $ref: "#/channels/realtimeEvent"
+    summary: Recebe uma notificação de um dos tipos registrados.
+  sendRealtimeSubscribe:
+    action: send
+    channel:
+      $ref: "#/channels/realtimeSubscribe"
+    summary: Pede para entrar na sala de uma entidade.
+  sendRealtimeUnsubscribe:
+    action: send
+    channel:
+      $ref: "#/channels/realtimeUnsubscribe"
+    summary: Sai da sala de uma entidade.
+components:
+  securitySchemes:
+    jwtHandshake:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 'Mapeado ao vocabulário padrão (bearer JWT) pela falta de um tipo formal para "token no payload de auth do handshake" — na prática o token vai em `socket.handshake.auth.token`, não em um header `Authorization`. Claims obrigatórias: `sub` (userId) e `tenantId`, HS256. Erros de handshake chegam ao cliente em `connect_error` com `err.data.code` igual a `TOKEN_EXPIRED` ou `TOKEN_INVALID`.'
+  messages:
+    OrderUpdatedClientEvent:
+      name: order.updated
+      title: order.updated (v1)
+      payload:
+        $ref: "#/components/schemas/OrderUpdatedClientEvent"
+    subscribePayload:
+      name: SubscribePayload
+      title: Payload de subscribe/unsubscribe
+      payload:
+        $ref: "#/components/schemas/SubscribePayload"
+      x-ack:
+        description: Ack opcional (`socket.emit(event, payload, ack)`); o cliente de referência não passa um.
+        schema:
+          $ref: "#/components/schemas/SubscribeAck"
+  schemas:
+    OrderUpdatedPayload:
+      type: object
+      properties:
+        orderId:
+          type:
+            - string
+            - number
+        status:
+          type: string
+      required:
+        - orderId
+      additionalProperties: false
+      $schema: https://json-schema.org/draft/2019-09/schema#
+    OrderUpdatedClientEvent:
+      type: object
+      description: "`audience` NUNCA trafega para o cliente — removido pelo servidor antes de publicar."
+      required:
+        - id
+        - type
+        - v
+        - occurredAt
+        - payload
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          const: order.updated
+        v:
+          type: integer
+          const: 1
+        occurredAt:
+          type: string
+          format: date-time
+        payload:
+          $ref: "#/components/schemas/OrderUpdatedPayload"
+    SubscribePayload:
+      type: object
+      required:
+        - entityType
+        - entityId
+      properties:
+        entityType:
+          type: string
+          minLength: 1
+        entityId:
+          oneOf:
+            - type: string
+            - type: number
+    SubscribeAck:
+      type: object
+      required:
+        - ok
+      properties:
+        ok:
+          type: boolean
+        error:
+          enum:
+            - invalid_payload

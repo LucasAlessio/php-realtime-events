@@ -1,4 +1,4 @@
-import type { Audience } from "@realtime-events/contracts";
+import type { Audience } from "../contracts/index.js";
 
 export function tenantRoom(tenantId: string | number): string {
 	return `tenant:${tenantId}`;

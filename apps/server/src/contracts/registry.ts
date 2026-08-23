@@ -63,6 +63,11 @@ export class EventRegistry<Defs extends EventDefinition = never> {
 		return [...this.definitions.keys()];
 	}
 
+	/** Todas as definições registradas — usado pelo gerador de documentação (`scripts/generate-api-docs.mts`). */
+	all(): EventDefinition[] {
+		return [...this.definitions.values()];
+	}
+
 	/**
 	 * Valida um envelope cru (ex.: corpo JSON do webhook) contra o schema base
 	 * e, em seguida, contra o schema de payload registrado para o seu `type`.

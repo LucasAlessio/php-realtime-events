@@ -1,5 +1,5 @@
-import type { EnvelopeBase } from "@realtime-events/contracts";
-import { registry } from "@realtime-events/contracts";
+import type { EnvelopeBase } from "../contracts/index.js";
+import { registry } from "../contracts/index.js";
 import type { Logger } from "../logger.js";
 import type { EventPublisher } from "./publisher.js";
 import { resolveRooms } from "./resolve-rooms.js";

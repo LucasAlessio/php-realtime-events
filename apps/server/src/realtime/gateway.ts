@@ -1,4 +1,4 @@
-import { REALTIME_CHANNEL, type ClientEvent } from "@realtime-events/contracts";
+import { REALTIME_CHANNEL, type ClientEvent } from "../contracts/index.js";
 import type { Server as HttpServer } from "node:http";
 import { Server as SocketIoServer, type DefaultEventsMap } from "socket.io";
 import { createRedisAdapter } from "../adapters/redis.js";

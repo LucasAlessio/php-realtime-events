@@ -1,5 +1,5 @@
-import type { EnvelopeBase, ParseEnvelopeError } from "@realtime-events/contracts";
-import { registry } from "@realtime-events/contracts";
+import type { EnvelopeBase, ParseEnvelopeError } from "../contracts/index.js";
+import { registry } from "../contracts/index.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { dispatchEvent } from "../core/dispatch-event.js";
 import type { EventPublisher } from "../core/publisher.js";

@@ -18,7 +18,17 @@ const BROWSER_FILES = ["apps/playground/src/**/*.ts", "apps/playground/src/**/*.
 
 export default defineConfig([
 	{
-		ignores: ["**/dist/**", "**/node_modules/**", "**/coverage/**"],
+		// docs/api e a cópia em apps/playground/src/realtime/generated são
+		// gerados por `pnpm docs:generate` a partir do registry — não escritos
+		// à mão, então não faz sentido aplicar (nem manter sincronizadas) as
+		// regras de estilo do repo a eles.
+		ignores: [
+			"**/dist/**",
+			"**/node_modules/**",
+			"**/coverage/**",
+			"docs/api/**",
+			"apps/playground/src/realtime/generated/**",
+		],
 	},
 	{
 		files: [...JS_FILES, ...TS_FILES],
@@ -173,6 +183,7 @@ export default defineConfig([
 			"vitest.config.ts",
 			"**/tsup.config.ts",
 			"apps/server/scripts/verify-event.mts",
+			"apps/server/scripts/generate-api-docs.mts",
 			"apps/server/tests/**/*.ts",
 		],
 		languageOptions: {
@@ -188,9 +199,9 @@ export default defineConfig([
 	{
 		// Todo o resto: arquivos que não são TS (eslint.config.js, o driver.mjs
 		// da skill /new-event) e arquivos .ts fora de qualquer tsconfig.json
-		// (configs de build, o script de verificação avulso, os testes de
-		// apps/server — já hoje fora do escopo de `pnpm typecheck`, que só
-		// cobre `src`). Sem projeto, as regras type-aware ficam desligadas.
+		// (configs de build, os scripts avulsos de apps/server/scripts, os
+		// testes de apps/server — já hoje fora do escopo de `pnpm typecheck`,
+		// que só cobre `src`). Sem projeto, as regras type-aware ficam desligadas.
 		files: [
 			"**/*.js",
 			"**/*.mjs",
@@ -198,6 +209,7 @@ export default defineConfig([
 			"vitest.config.ts",
 			"**/tsup.config.ts",
 			"apps/server/scripts/verify-event.mts",
+			"apps/server/scripts/generate-api-docs.mts",
 			"apps/server/tests/**/*.ts",
 		],
 		// files: JS_FILES,

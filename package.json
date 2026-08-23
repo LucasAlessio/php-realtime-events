@@ -8,15 +8,17 @@
 	"packageManager": "pnpm@11.21.0",
 	"scripts": {
 		"build": "pnpm -r run build",
-		"dev": "pnpm --filter \"./packages/*\" run build && pnpm --filter @realtime-events/server run dev",
-		"dev:playground": "pnpm --filter \"./packages/*\" run build && pnpm --filter @realtime-events/playground run dev",
+		"dev": "pnpm --filter @realtime-events/server run dev",
+		"dev:playground": "pnpm --filter @realtime-events/playground run dev",
 		"emit": "pnpm --filter @realtime-events/playground run emit",
 		"test": "vitest run",
 		"test:watch": "vitest",
-		"lint": "pnpm --filter \"./packages/*\" run build && eslint . --max-warnings=0 && echo \"\\033[32m✓ Done\\033[0m\"",
-		"lint:fix": "pnpm --filter \"./packages/*\" run build && eslint . --fix && echo \"\\033[32m✓ Fixed\\033[0m\"",
-		"typecheck": "pnpm --filter \"./packages/*\" run build && pnpm -r run typecheck",
-		"verify": "pnpm lint && pnpm typecheck && pnpm test"
+		"lint": "eslint . --max-warnings=0 && echo \"\\033[32m✓ Done\\033[0m\"",
+		"lint:fix": "eslint . --fix && echo \"\\033[32m✓ Fixed\\033[0m\"",
+		"typecheck": "pnpm -r run typecheck",
+		"docs:generate": "pnpm --filter @realtime-events/server run docs:generate",
+		"docs:check": "pnpm --filter @realtime-events/server run docs:check",
+		"verify": "pnpm lint && pnpm typecheck && pnpm docs:check && pnpm test"
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",

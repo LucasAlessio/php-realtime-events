@@ -16,12 +16,13 @@
  *
  * Chamado pela skill via: node .claude/skills/new-event/driver.mjs verify --type <type>
  */
-import { REALTIME_CHANNEL, SUBSCRIBE_EVENT, type ClientEvent } from "@realtime-events/contracts";
 import { SignJWT } from "jose";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
+import { fileURLToPath } from "node:url";
 import { io as ioClient, type Socket as ClientSocket } from "socket.io-client";
+import { REALTIME_CHANNEL, SUBSCRIBE_EVENT, type ClientEvent } from "../src/contracts/index.js";
 import type { EventPublisher } from "../src/core/publisher.js";
 import { computeSignature } from "../src/http/hmac.js";
 import { createHttpServer } from "../src/http/server.js";
@@ -31,6 +32,7 @@ import { createGateway } from "../src/realtime/gateway.js";
 const HMAC_SECRET = "verify-event-hmac-secret-value";
 const JWT_SECRET = "verify-event-jwt-secret-value";
 const jwtKey = new TextEncoder().encode(JWT_SECRET);
+const DOCS_DIR = fileURLToPath(new URL("../../../docs/api", import.meta.url));
 
 const silentLogger: Logger = { info: () => {}, warn: () => {}, error: () => {} };
 
@@ -124,6 +126,7 @@ async function main(): Promise<void> {
 		hmacSecret: HMAC_SECRET,
 		timestampToleranceSeconds: 300,
 		maxBodyBytes: 1_048_576,
+		docsDir: DOCS_DIR,
 	});
 
 	const gateway = await createGateway({

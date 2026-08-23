@@ -77,4 +77,9 @@ describe("EventRegistry", () => {
 		const registry = createRegistry().register(pingEvent);
 		expect(() => registry.register(pingEvent)).toThrow(/already registered/);
 	});
+
+	it("exposes every registered definition via all()", () => {
+		const registry = createRegistry().register(pingEvent);
+		expect(registry.all()).toEqual([pingEvent]);
+	});
 });

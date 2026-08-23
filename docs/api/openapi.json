@@ -1,0 +1,406 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Realtime Events — HTTP API",
+    "version": "0.1.0",
+    "description": "Rotas HTTP deste servidor. A entrega de notificações em si acontece por Socket.IO, não por HTTP — veja `asyncapi.yaml` para aquela superfície. Gerado a partir do registry de eventos por `apps/server/scripts/generate-api-docs.mts`; não editar à mão."
+  },
+  "servers": [
+    {
+      "url": "http://localhost:4000",
+      "description": "Desenvolvimento local"
+    }
+  ],
+  "security": [
+    {
+      "ingestHmac": []
+    }
+  ],
+  "paths": {
+    "/healthz": {
+      "get": {
+        "operationId": "getHealthz",
+        "summary": "Liveness check",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Servidor no ar.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthOk"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/emit": {
+      "post": {
+        "operationId": "postInternalEmit",
+        "summary": "Ingestão de notificações do webhook PHP",
+        "description": "Aceita um envelope único ou um lote `{ events: [...] }`. Validação é tudo-ou-nada: se qualquer evento do lote falhar, o lote inteiro é rejeitado com 422 e a lista de erros por índice — nada é publicado.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IngestRequestBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Todos os envelopes do lote foram aceitos e enfileirados para publicação.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Corpo malformado (JSON inválido ou erro ao ler o corpo da requisição).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestBadRequest"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Assinatura HMAC ausente, malformada, expirada (fora da janela de tolerância) ou incorreta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestSignatureRejected"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo maior que `MAX_BODY_BYTES`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestPayloadTooLarge"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Um ou mais envelopes do lote falharam a validação do envelope base ou do payload.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestValidationErrors"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/realtime/token": {
+      "get": {
+        "operationId": "getApiRealtimeToken",
+        "summary": "Emissão de token — implementado pelo PHP, não por este servidor",
+        "description": "Este endpoint NÃO existe neste repositório — é a responsabilidade do backend PHP em produção (aqui, `apps/playground/vite.config.ts` tem um stand-in só para desenvolvimento). Documentado aqui porque é o token que o front usa para o handshake do Socket.IO descrito em `asyncapi.yaml`. Claims obrigatórias: `sub` (userId) e `tenantId`; algoritmo HS256; `JWT_SECRET` compartilhado com este servidor em base64, assinado com os bytes decodificados.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Token emitido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "token"
+                  ],
+                  "properties": {
+                    "token": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "ingestHmac": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Signature",
+        "description": "Assinatura HMAC-SHA256 sobre o corpo cru da requisição, no esquema usado\npelo webhook PHP -> este servidor:\n\n1. Cabeçalho `X-Timestamp`: segundos desde epoch.\n2. String canônica: `${timestamp}.${rawBody}` (o corpo *exato*, antes de\n   qualquer reserialização — não gere a assinatura a partir do JSON\n   reserializado, os bytes têm que ser os mesmos que trafegam).\n3. Cabeçalho `X-Signature`: `sha256=` + hex(HMAC-SHA256(segredo, string canônica)).\n4. O servidor rejeita com 401 se o timestamp estiver fora da janela de\n   tolerância (`INGEST_TIMESTAMP_TOLERANCE_SECONDS`, default 300s) — a\n   única defesa contra replay; não há nonce.",
+        "x-hmac": {
+          "algorithm": "sha256",
+          "signaturePrefix": "sha256=",
+          "signedString": "${timestamp}.${rawBody}",
+          "timestampHeader": "X-Timestamp",
+          "signatureHeader": "X-Signature",
+          "toleranceSecondsEnvVar": "INGEST_TIMESTAMP_TOLERANCE_SECONDS",
+          "toleranceSecondsDefault": 300
+        }
+      }
+    },
+    "schemas": {
+      "Audience": {
+        "type": "object",
+        "description": "`userIds` e `entity` são aditivos e RESTRINGEM a entrega. A sala do tenant inteiro só é usada como fallback quando NENHUM dos dois está presente — `entity` sozinho não soma o broadcast do tenant (ver apps/server/src/core/resolve-rooms.ts).",
+        "required": [
+          "tenantId"
+        ],
+        "properties": {
+          "tenantId": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "userIds": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            }
+          },
+          "entity": {
+            "type": "object",
+            "required": [
+              "type",
+              "id"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "minLength": 1
+              },
+              "id": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "OrderUpdatedPayload": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "orderId"
+        ],
+        "additionalProperties": false,
+        "$schema": "https://json-schema.org/draft/2019-09/schema#"
+      },
+      "OrderUpdatedEnvelope": {
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "v",
+          "occurredAt",
+          "audience",
+          "payload"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "const": "order.updated"
+          },
+          "v": {
+            "type": "integer",
+            "const": 1
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "audience": {
+            "$ref": "#/components/schemas/Audience"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/OrderUpdatedPayload"
+          }
+        }
+      },
+      "Envelope": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/OrderUpdatedEnvelope"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "order.updated": "#/components/schemas/OrderUpdatedEnvelope"
+          }
+        }
+      },
+      "IngestRequestBody": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/Envelope"
+          },
+          {
+            "type": "object",
+            "required": [
+              "events"
+            ],
+            "properties": {
+              "events": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "IngestAccepted": {
+        "type": "object",
+        "required": [
+          "accepted"
+        ],
+        "properties": {
+          "accepted": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "IngestBadRequest": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "enum": [
+              "invalid_json",
+              "malformed_request"
+            ]
+          }
+        }
+      },
+      "IngestSignatureRejected": {
+        "type": "object",
+        "required": [
+          "error",
+          "reason"
+        ],
+        "properties": {
+          "error": {
+            "const": "invalid_signature"
+          },
+          "reason": {
+            "enum": [
+              "missing_headers",
+              "malformed_timestamp",
+              "timestamp_out_of_range",
+              "invalid_signature"
+            ]
+          }
+        }
+      },
+      "IngestPayloadTooLarge": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "const": "payload_too_large"
+          }
+        }
+      },
+      "IngestValidationErrors": {
+        "type": "object",
+        "required": [
+          "errors"
+        ],
+        "properties": {
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "kind",
+                "message"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "type": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "invalid_envelope",
+                    "unknown_type",
+                    "invalid_payload"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "HealthOk": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "const": "ok"
+          }
+        }
+      }
+    }
+  }
+}

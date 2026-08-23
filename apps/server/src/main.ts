@@ -12,6 +12,12 @@ import { createGateway } from "./realtime/gateway.js";
 // caso o arquivo não exista ou as chaves já estejam no ambiente.
 loadEnvFile({ path: fileURLToPath(new URL("../../../.env", import.meta.url)) });
 
+// Mesma lógica de profundidade relativa do `.env` acima — `docs/api` é
+// gerado por `pnpm docs:generate` (ver scripts/generate-api-docs.mts) e
+// servido estaticamente sob `/docs` (ver http/docs-route.ts). O Dockerfile
+// copia `docs/api` para a mesma posição relativa na imagem final.
+const DOCS_DIR = fileURLToPath(new URL("../../../docs/api", import.meta.url));
+
 async function main(): Promise<void> {
 	const config = loadConfig();
 
@@ -31,6 +37,7 @@ async function main(): Promise<void> {
 		hmacSecret: config.INGEST_HMAC_SECRET,
 		timestampToleranceSeconds: config.INGEST_TIMESTAMP_TOLERANCE_SECONDS,
 		maxBodyBytes: config.MAX_BODY_BYTES,
+		docsDir: DOCS_DIR,
 	});
 
 	const gateway = await createGateway({

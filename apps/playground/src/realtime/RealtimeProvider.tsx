@@ -1,7 +1,7 @@
-import { REALTIME_CHANNEL, type ClientEvent } from "@realtime-events/contracts";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { io, type Socket } from "socket.io-client";
 import { EventDispatcher } from "./dispatcher.js";
+import { REALTIME_CHANNEL, type ClientEvent } from "./generated/realtime-events.js";
 
 export type RealtimeStatus = "connecting" | "connected" | "reconnecting" | "disconnected" | "error";
 

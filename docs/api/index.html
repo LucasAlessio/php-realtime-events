@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="pt-BR">
+	<head>
+		<meta charset="utf-8" />
+		<title>Realtime Events — API Docs</title>
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<style>
+			* { box-sizing: border-box; }
+			body { font-family: system-ui, sans-serif; margin: 0; }
+			header { padding: 1rem 1rem; border-bottom: 1px solid #ddd; }
+			nav { padding: 1rem 1rem; }
+			nav a { margin-right: 1rem; }
+			section { padding: 0 1rem 1rem; }
+			#scalar-container, asyncapi-component { display: block; width: 100%; min-height: 80vh; }
+		</style>
+	</head>
+	<body>
+		<header>
+			<h1>Realtime Events — API Docs</h1>
+			<p>Gerado a partir do registry de eventos. Fonte: <code>apps/server/scripts/generate-api-docs.mts</code>.</p>
+		</header>
+		<nav>
+			<a href="#openapi">HTTP (OpenAPI)</a>
+			<a href="#asyncapi">Socket.IO (AsyncAPI)</a>
+			<a href="/docs/realtime-events.ts" target="_blank">realtime-events.ts</a>
+			<a href="/docs/openapi.json" target="_blank">openapi.json</a>
+			<a href="/docs/asyncapi.yaml" target="_blank">asyncapi.yaml</a>
+		</nav>
+		<section>
+			<h2>Tipos de evento registrados</h2>
+			<ul>
+				<li><a href="/docs/schemas/order-updated.schema.json"><code>order.updated</code></a> (v1)</li>
+			</ul>
+		</section>
+		<section id="openapi">
+			<h2>HTTP — <code>/internal/emit</code>, <code>/healthz</code></h2>
+			<div id="scalar-container"></div>
+			<script type="module">
+			import { createApiReference } from "/docs/vendor/scalar/browser/standalone.esm.js";
+			createApiReference("#scalar-container", { url: "/docs/openapi.json" });
+			</script>
+		</section>
+		<section id="asyncapi">
+			<h2>Socket.IO — <code>realtime:event</code>, <code>realtime:subscribe</code>, <code>realtime:unsubscribe</code></h2>
+			<asyncapi-component schemaUrl="/docs/asyncapi.yaml" cssImportPath="/docs/vendor/asyncapi/default.min.css"></asyncapi-component>
+			<script src="/docs/vendor/asyncapi/lib/asyncapi-web-component.js"></script>
+		</section>
+	</body>
+</html>

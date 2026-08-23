@@ -1,4 +1,4 @@
-import type { ClientEvent } from "@realtime-events/contracts";
+import type { ClientEvent } from "./generated/realtime-events.js";
 
 type Handler = (event: ClientEvent) => void;
 

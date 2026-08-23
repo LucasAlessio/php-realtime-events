@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2019-09/schema#",
+  "title": "OrderUpdatedPayload",
+  "description": "Payload de \"order.updated\" (v1).",
+  "type": "object",
+  "properties": {
+    "orderId": {
+      "type": [
+        "string",
+        "number"
+      ]
+    },
+    "status": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "orderId"
+  ],
+  "additionalProperties": false
+}

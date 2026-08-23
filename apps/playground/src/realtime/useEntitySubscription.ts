@@ -1,5 +1,5 @@
-import { SUBSCRIBE_EVENT, UNSUBSCRIBE_EVENT, type SubscribePayload } from "@realtime-events/contracts";
 import { useEffect } from "react";
+import { SUBSCRIBE_EVENT, UNSUBSCRIBE_EVENT, type SubscribePayload } from "./generated/realtime-events.js";
 import { useRealtimeContext } from "./RealtimeProvider.js";
 
 /**

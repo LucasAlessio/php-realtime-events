@@ -1,11 +1,12 @@
-import type { ClientEvent } from "@realtime-events/contracts";
 import { useEffect, useRef } from "react";
+import type { ClientEvent } from "./generated/realtime-events.js";
 import { useRealtimeContext } from "./RealtimeProvider.js";
 
 /**
  * Assina notificações de um `type` específico do catálogo. Para tipagem
- * forte do payload, informe o parâmetro de tipo com o schema inferido do
- * pacote `@realtime-events/contracts`:
+ * forte do payload, informe o parâmetro de tipo com o schema inferido de
+ * `./generated/realtime-events.js` (gerado a partir do registry — veja
+ * `apps/server/scripts/generate-api-docs.mts` e `/docs`):
  *
  *   useRealtimeEvent<OrderUpdatedPayload>("order.updated", (event) => { ... });
  *

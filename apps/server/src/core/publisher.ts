@@ -1,4 +1,4 @@
-import type { ClientEvent } from "@realtime-events/contracts";
+import type { ClientEvent } from "../contracts/index.js";
 
 /**
  * Porta de saída: como um evento já resolvido chega às salas destinatárias.

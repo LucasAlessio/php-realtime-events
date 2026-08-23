@@ -1,9 +1,10 @@
-import { REALTIME_CHANNEL, SUBSCRIBE_EVENT, UNSUBSCRIBE_EVENT } from "@realtime-events/contracts";
 import { SignJWT } from "jose";
 import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
+import { fileURLToPath } from "node:url";
 import { io as ioClient, type Socket as ClientSocket } from "socket.io-client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { REALTIME_CHANNEL, SUBSCRIBE_EVENT, UNSUBSCRIBE_EVENT } from "../src/contracts/index.js";
 import type { EventPublisher } from "../src/core/publisher.js";
 import { computeSignature } from "../src/http/hmac.js";
 import { createHttpServer } from "../src/http/server.js";
@@ -25,6 +26,7 @@ const JWT_SECRET = Buffer.from("integration-test-jwt-secret-value").toString("ba
 const jwtKey = Buffer.from(JWT_SECRET, "base64");
 
 const silentLogger: Logger = { info: () => {}, warn: () => {}, error: () => {} };
+const DOCS_DIR = fileURLToPath(new URL("../../../docs/api", import.meta.url));
 
 async function signToken(claims: { sub: string; tenantId: string }): Promise<string> {
 	return new SignJWT({ tenantId: claims.tenantId })
@@ -52,6 +54,7 @@ async function startTestServer(): Promise<TestServer> {
 		hmacSecret: HMAC_SECRET,
 		timestampToleranceSeconds: 300,
 		maxBodyBytes: 1_048_576,
+		docsDir: DOCS_DIR,
 	});
 
 	const gateway = await createGateway({
@@ -231,5 +234,72 @@ describe("realtime pipeline (integration)", () => {
 			}),
 		);
 		await expect(noEventPromise).resolves.toBeUndefined();
+	});
+});
+
+describe("/docs (API docs gerados por pnpm docs:generate)", () => {
+	let server: TestServer;
+
+	beforeEach(async () => {
+		server = await startTestServer();
+	});
+
+	afterEach(async () => {
+		await server.close();
+	});
+
+	it("serves index.html at /docs and /docs/", async () => {
+		const bare = await fetch(`http://localhost:${server.port}/docs`);
+		expect(bare.status).toBe(200);
+		expect(bare.headers.get("content-type")).toMatch(/text\/html/);
+
+		const slash = await fetch(`http://localhost:${server.port}/docs/`);
+		expect(slash.status).toBe(200);
+	});
+
+	it("serves the generated openapi.json, describing /internal/emit", async () => {
+		const response = await fetch(`http://localhost:${server.port}/docs/openapi.json`);
+		expect(response.status).toBe(200);
+		expect(response.headers.get("content-type")).toMatch(/application\/json/);
+		const body = (await response.json()) as { paths: Record<string, unknown> };
+		expect(body.paths).toHaveProperty("/internal/emit");
+	});
+
+	it("serves the generated asyncapi.yaml and realtime-events.ts", async () => {
+		const asyncapi = await fetch(`http://localhost:${server.port}/docs/asyncapi.yaml`);
+		expect(asyncapi.status).toBe(200);
+		expect(await asyncapi.text()).toContain("asyncapi:");
+
+		const types = await fetch(`http://localhost:${server.port}/docs/realtime-events.ts`);
+		expect(types.status).toBe(200);
+		expect(await types.text()).toContain("export const REALTIME_CHANNEL");
+	});
+
+	it("404s on a path escaping docsDir", async () => {
+		const response = await fetch(`http://localhost:${server.port}/docs/../../.env`);
+		expect(response.status).toBe(404);
+	});
+
+	it("404s on an unknown file under /docs", async () => {
+		const response = await fetch(`http://localhost:${server.port}/docs/does-not-exist.json`);
+		expect(response.status).toBe(404);
+	});
+
+	it("serves the vendorized Scalar and AsyncAPI bundles (no CDN)", async () => {
+		// docs/api/vendor/ é gitignored e reconstruído por
+		// generate-api-docs.mts#vendorAssets a cada `docs:check`/`docs:generate`
+		// — por isso `pnpm verify` roda `docs:check` antes de `pnpm test`.
+		const scalar = await fetch(`http://localhost:${server.port}/docs/vendor/scalar/browser/standalone.esm.js`);
+		expect(scalar.status).toBe(200);
+		expect(scalar.headers.get("content-type")).toMatch(/javascript/);
+		expect(await scalar.text()).toContain("createApiReference");
+
+		const asyncapi = await fetch(`http://localhost:${server.port}/docs/vendor/asyncapi/lib/asyncapi-web-component.js`);
+		expect(asyncapi.status).toBe(200);
+		expect(asyncapi.headers.get("content-type")).toMatch(/javascript/);
+
+		const css = await fetch(`http://localhost:${server.port}/docs/vendor/asyncapi/default.min.css`);
+		expect(css.status).toBe(200);
+		expect(css.headers.get("content-type")).toMatch(/text\/css/);
 	});
 });

@@ -18,5 +18,10 @@ jobs:
         run: pnpm lint
       - name: Typecheck
         run: pnpm typecheck
+      # Antes de Test: docs:check também vendoriza docs/api/vendor/ (Scalar/
+      # AsyncAPI) a partir de node_modules — não commitado no repo — e os
+      # testes de integração de /docs esperam que já exista.
+      - name: Docs
+        run: pnpm docs:check
       - name: Test
         run: pnpm test

@@ -1,8 +1,15 @@
 packages:
-  - "packages/*"
   - "apps/*"
 allowBuilds:
+  # Telemetria de install (scarf.sh) — sem uso no nosso vendoring, e não
+  # queremos reportar telemetria de instalação para terceiros.
+  '@scarf/scarf': false
   esbuild: true
+  # vue-demi gera seu próprio entrypoint no postinstall detectando a versão
+  # do Vue instalada — mas só copiamos `dist/browser/` já compilado do
+  # @scalar/api-reference (scripts/generate-api-docs.mts), nunca importamos
+  # Vue/vue-demi do nosso próprio código, então isso é irrelevante aqui.
+  vue-demi: false
 minimumReleaseAgeExclude:
   - esbuild@0.28.1
 overrides:

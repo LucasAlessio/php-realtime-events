@@ -1,4 +1,4 @@
-import { SUBSCRIBE_EVENT, UNSUBSCRIBE_EVENT, type SubscribePayload } from "@realtime-events/contracts";
+import { SUBSCRIBE_EVENT, UNSUBSCRIBE_EVENT, type SubscribePayload } from "../contracts/index.js";
 import type { Socket } from "socket.io";
 import { entityRoom } from "../core/resolve-rooms.js";
 import type { Logger } from "../logger.js";

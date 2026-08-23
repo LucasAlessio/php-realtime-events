@@ -6,3 +6,8 @@ coverage/
 .env.local
 *.log
 .DS_Store
+
+# Bundles do Scalar/AsyncAPI vendorizados por `pnpm docs:generate`
+# (apps/server/scripts/generate-api-docs.mts#vendorAssets) — reconstruídos a
+# partir de node_modules a cada geração, nunca editados à mão.
+docs/api/vendor/

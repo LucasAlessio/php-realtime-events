@@ -1,11 +1,11 @@
+import { useState } from "react";
 import {
 	RealtimeProvider,
 	useEntitySubscription,
 	useRealtimeEvent,
 	useRealtimeStatus,
-} from "@realtime-events/client-react";
-import type { ClientEvent } from "@realtime-events/contracts";
-import { useState } from "react";
+} from "./realtime/index.js";
+import type { ClientEvent } from "./realtime/generated/realtime-events.js";
 
 const SERVER_URL = import.meta.env["VITE_SERVER_URL"] ?? "http://localhost:4000";
 const DEMO_ORDER_ID = 123;
