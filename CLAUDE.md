@@ -19,12 +19,12 @@ server, auth, or routing.
 ```bash
 pnpm install                          # install all workspace deps
 
-pnpm dev                              # build contracts, then run the server (tsx watch), http://localhost:4000
-pnpm dev:playground                   # build contracts, then run the demo React app, http://localhost:5173
+pnpm dev                              # run the server (tsx watch), http://localhost:4000
+pnpm dev:playground                   # run the demo React app, http://localhost:5173
 pnpm emit --type order.updated --orderId 123   # simulate the PHP webhook (HMAC-signs and POSTs /internal/emit)
 
-pnpm build                            # build all workspace packages (topological order)
-pnpm typecheck                        # build contracts first, then `tsc --noEmit` in every package
+pnpm build                            # build server + playground
+pnpm typecheck                        # `tsc --noEmit` in every workspace package
 pnpm lint                             # eslint . --max-warnings=0 (flat config, typescript-eslint, @stylistic)
 pnpm lint:fix                         # eslint . --fix — the formatter, now that ESLint owns style too
 
@@ -33,7 +33,12 @@ pnpm test:watch                       # vitest watch mode
 pnpm vitest run path/to/file.test.ts  # run a single test file
 pnpm vitest run -t "test name"        # run tests matching a name
 
-pnpm verify                           # lint + typecheck + test, in that order
+pnpm docs:generate                    # regenerate docs/api (OpenAPI/AsyncAPI/JSON Schema/.d.ts) from the event registry
+pnpm docs:check                       # fail if docs/api is stale relative to the registry; also vendors
+                                       # docs/api/vendor (Scalar/AsyncAPI, gitignored) as a side effect
+
+pnpm verify                           # lint + typecheck + docs:check + test, in that order — docs:check
+                                       # runs before test because it populates docs/api/vendor
 ```
 
 ESLint is the single owner of both linting and formatting —
@@ -86,21 +91,18 @@ Ports & Adapters. The domain layer doesn't know HTTP or Socket.IO exist.
 
 ### Workspace layout
 
-- **`packages/contracts`** — the extension point of the whole system. An
-  `EventRegistry` (`registry.ts`) maps a `type` string to a Zod payload
-  schema; `defineEvent()` + `.register()` in `events/index.ts` is the only
-  place a new notification type needs to be wired in. `parseEnvelope()`
-  validates an incoming envelope against the registry and returns a typed
-  `ok`/`error` result (`unknown_type` / `invalid_payload` / `invalid_envelope`).
-  Both the server and the React client import this package for shared
-  types — `apps/server` consumes it via its built `dist/` (must run
-  `pnpm --filter @realtime-events/contracts build` first, or `pnpm dev`
-  which does this automatically), while **Vitest resolves it straight from
-  `src/` via an alias in the root `vitest.config.ts`**, so tests don't
-  require a prior build.
-
 - **`apps/server`** — the Socket.IO server, organized so `core/` never
   imports from `http/` or `realtime/`:
+    - `contracts/` — the extension point of the whole system (moved here
+      from a former `packages/contracts` workspace package — see "Why no
+      `packages/`" below). An `EventRegistry` (`registry.ts`) maps a `type`
+      string to a Zod payload schema; `defineEvent()` + `.register()` in
+      `events/index.ts` is the only place a new notification type needs to
+      be wired in. `parseEnvelope()` validates an incoming envelope against
+      the registry and returns a typed `ok`/`error` result (`unknown_type`
+      / `invalid_payload` / `invalid_envelope`). `registry.all()` exposes
+      every registered `EventDefinition` — the read used by
+      `scripts/generate-api-docs.mts` to build `docs/api/`.
     - `core/dispatch-event.ts` — the single use case: takes a validated
       envelope, resolves target rooms, publishes via the `EventPublisher`
       port, strips `audience` before it reaches the client.
@@ -117,6 +119,9 @@ Ports & Adapters. The domain layer doesn't know HTTP or Socket.IO exist.
       not the reserialized object). Batch validation is all-or-nothing: one
       bad event in `{ events: [...] }` rejects the whole batch with `422`
       and per-index errors.
+    - `http/docs-route.ts` — serves `docs/api` (generated, see below) under
+      `GET /docs`. Path-normalizes and refuses anything that resolves
+      outside `docsDir` before reading.
     - `realtime/auth.ts` — `io.use()` middleware validating the JWT
       (HS256, claims `sub` → `userId`, `tenantId`) and attaching
       `{ tenantId, userId }` to `socket.data`. Distinguishes `TOKEN_EXPIRED`
@@ -134,40 +139,80 @@ Ports & Adapters. The domain layer doesn't know HTTP or Socket.IO exist.
       HTTP server needs an `EventPublisher` at construction time, but the
       real publisher only exists after the Socket.IO gateway is created
       _from_ that same HTTP server. A mutable box breaks the circularity.
+      Also resolves `docs/api`'s absolute path (`DOCS_DIR`) the same way it
+      resolves the root `.env` — relative to `import.meta.url`, so it works
+      whether running `src/main.ts` via `tsx` or the compiled `dist/main.js`.
     - `logger.ts` — a tiny interface wrapping `console.*` as one-line JSON.
       Deliberately not pino/winston (per project decision) — swapping the
       implementation means editing this one file.
-
-- **`packages/client-react`** — `RealtimeProvider` owns the socket
-  lifecycle; `getToken` is re-invoked on every (re)connection attempt, so
-  it must never be a fixed cached token. A single `socket.on("realtime:event")`
-  feeds an internal `EventDispatcher` (`dispatcher.ts`) that fans out by
-  `type` to whatever `useRealtimeEvent(type, handler)` calls are mounted —
-  this is why there's one Socket.IO listener total, not one per
-  notification type. `useEntitySubscription` re-subscribes whenever
-  `status` transitions back to `"connected"`, because Socket.IO rooms
-  don't survive a reconnect.
+    - `scripts/generate-api-docs.mts` — reads `contracts/`'s `registry`
+      (the same object the ingestion route validates against — no second
+      source of truth) and writes `docs/api/`: an OpenAPI 3.1 doc for the
+      HTTP routes, an AsyncAPI 3 doc for the Socket.IO surface, one JSON
+      Schema per event, and a dependency-free `realtime-events.ts` a
+      front copies into its own project. `--check` compares against what's
+      on disk instead of writing, for `pnpm docs:check` / CI. It also always
+      runs `vendorAssets()`, copying the already-built browser bundles that
+      `@scalar/api-reference`/`@asyncapi/web-component` publish (devDeps)
+      from `node_modules` into `docs/api/vendor/`, so `/docs`'s UI (Scalar +
+      AsyncAPI viewer) doesn't depend on a CDN. `docs/api/vendor/` is
+      gitignored — it's rebuilt from `node_modules` every run, never
+      committed — which is why `docs:check` (which runs `vendorAssets()`
+      too) has to happen before `pnpm test` in `pnpm verify`/CI, not after.
 
 - **`apps/playground`** — not a package other code depends on; a
   throwaway-safe way to manually verify the pipeline. `vite.config.ts`
   registers a dev-only middleware at `/api/realtime/token` that mints a
   JWT locally (stand-in for the PHP endpoint). `scripts/emit.ts` is a CLI
   that HMAC-signs and POSTs an envelope like the PHP webhook would.
+  `src/realtime/` is the reference implementation of the React consumption
+  side (moved here from a former `packages/client-react` workspace
+  package): `RealtimeProvider` owns the socket lifecycle; `getToken` is
+  re-invoked on every (re)connection attempt, so it must never be a fixed
+  cached token. A single `socket.on("realtime:event")` feeds an internal
+  `EventDispatcher` (`dispatcher.ts`) that fans out by `type` to whatever
+  `useRealtimeEvent(type, handler)` calls are mounted — this is why
+  there's one Socket.IO listener total, not one per notification type.
+  `useEntitySubscription` re-subscribes whenever `status` transitions back
+  to `"connected"`, because Socket.IO rooms don't survive a reconnect.
+  `src/realtime/generated/realtime-events.ts` is a committed copy of
+  `docs/api/realtime-events.ts` — the playground imports it exactly like an
+  external front would, instead of reaching into the server; `pnpm
+  docs:check` fails if the two diverge.
+
+### Why no `packages/`
+
+The repo used to have `packages/contracts` and `packages/client-react` as
+separate workspace packages, imported as `@realtime-events/contracts` /
+`@realtime-events/client-react`. That stopped making sense once it was
+clear the project is never published to any registry: both were
+`private: true`, ESM-only, `dist`-only, and `client-react` depended on
+`contracts` via `workspace:*` — none of which resolves outside this pnpm
+workspace. Worse, the PHP side (the other real consumer of the contract)
+could never have imported a TypeScript+Zod package anyway, so the contract
+was already duplicated in prose. `contracts` moved into `apps/server/src/`
+(its only runtime consumer); `client-react` moved into
+`apps/playground/src/realtime/` as a reference implementation; and
+`docs/api/` (generated from the registry, see above) replaced the package
+boundary as the thing other fronts actually consume — a `pnpm dlx
+build-your-own-package` grade problem became a `pnpm docs:generate` one.
 
 ### Adding a new notification type
 
 Preferred path: `/new-event` (`.claude/skills/new-event/`) interviews you
 for the payload fields and audience rules, then generates the event file,
-registry patch, a unit test, a sample envelope, PHP/React docs, and proves
-delivery against the real server. See that skill's `SKILL.md` for details.
+registry patch, a unit test, a sample envelope, a PHP doc, regenerates
+`docs/api/`, and proves delivery against the real server. See that skill's
+`SKILL.md` for details.
 
 Manual steps, if you're not using the skill:
 
-1. `packages/contracts/src/events/<name>.ts`: a Zod payload schema +
+1. `apps/server/src/contracts/events/<name>.ts`: a Zod payload schema +
    `defineEvent({ type, v, payload })`.
-2. Register it in `packages/contracts/src/events/index.ts` via
+2. Register it in `apps/server/src/contracts/events/index.ts` via
    `.register(...)`.
-3. `pnpm build` (or run the contracts package in watch mode).
+3. `pnpm docs:generate` — regenerates `docs/api/` from the registry;
+   `pnpm docs:check` (part of `pnpm verify`/CI) fails if you skip this.
 
 Nothing else changes — the ingest route validates against the registry
 automatically (unknown type → `422`), and the frontend consumes it via
@@ -192,10 +237,11 @@ automatically (unknown type → `422`), and the frontend consumes it via
 The `Dockerfile` deliberately avoids `pnpm deploy` — the `--legacy` mode
 symlinks to absolute host paths that don't survive a `COPY --from=build`
 between stages, and the "injected" mode's config didn't take effect in
-testing. Instead it builds with devDependencies, then in a fresh stage
+testing. Instead it builds with devDependencies (including `pnpm
+docs:generate`, so `docs/api` ships in the image), then in a fresh stage
 deletes `node_modules` everywhere and reinstalls `--prod`, then copies the
-resulting tree preserving relative structure — pnpm's workspace symlinks
-(e.g. `apps/server/node_modules/@realtime-events/contracts -> ../../../../packages/contracts`)
-are relative, so they stay valid as long as the directory layout around
-them is copied too. If you touch the Dockerfile, keep that constraint in
-mind.
+resulting tree preserving relative structure. `apps/server` has no
+workspace-internal dependency since `contracts` moved into its own `src/`
+(see "Why no `packages/`" above), so this is mostly about keeping the
+`node_modules` reinstall cheap, not about surviving relative symlinks
+across packages the way it used to.

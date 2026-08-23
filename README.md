@@ -24,21 +24,25 @@ servidor, autenticação ou roteamento.
                                           [navegadores React]
 ```
 
-- **`packages/contracts`** — catálogo de tipos de notificação (Zod), o
-  envelope compartilhado, e o único ponto de extensão do sistema.
 - **`apps/server`** — servidor Socket.IO. Domínio (`core/`) não sabe que
   existe HTTP nem WebSocket; adapters (`http/`, `realtime/`, `adapters/`)
-  plugam nas portas do domínio.
-- **`packages/client-react`** — `RealtimeProvider` + hooks
-  (`useRealtimeEvent`, `useEntitySubscription`, `useRealtimeStatus`) para o
-  front React consumir.
+  plugam nas portas do domínio. `src/contracts/` é o catálogo de tipos de
+  notificação (Zod), o envelope compartilhado, e o único ponto de extensão
+  do sistema.
 - **`apps/playground`** — app React mínimo + script `pnpm emit` que simula
   o webhook PHP, para testar o pipeline inteiro sem depender do PHP.
+  `src/realtime/` é a implementação de referência dos hooks de consumo
+  (`RealtimeProvider`, `useRealtimeEvent`, `useEntitySubscription`,
+  `useRealtimeStatus`) — não há um pacote `@realtime-events/*` para
+  instalar (o projeto não é publicado em nenhum registry); outros fronts
+  copiam esse código e `docs/api/realtime-events.ts` (ver
+  [Documentação da API](#documentação-da-api) abaixo).
 
 Decisões de design (autenticação por JWT curto, salas hierárquicas por
 tenant, entrega best-effort com refetch no reconnect, etc.) estão
 documentadas nos comentários dos módulos correspondentes, começando por
-`packages/contracts/src/registry.ts` e `apps/server/src/core/resolve-rooms.ts`.
+`apps/server/src/contracts/registry.ts` e
+`apps/server/src/core/resolve-rooms.ts`.
 
 ## Como rodar localmente
 
@@ -61,8 +65,37 @@ Outros comandos úteis:
 pnpm test        # unitários + integração (sobe o servidor real numa porta efêmera)
 pnpm typecheck
 pnpm lint
-pnpm build        # compila contracts, client-react e server
+pnpm build        # compila server e playground
+pnpm docs:generate # regenera docs/api a partir do registry de eventos
 ```
+
+## Documentação da API
+
+Com o servidor rodando, `http://localhost:4000/docs` serve a documentação
+completa e sempre atualizada — **gerada a partir do `registry` de eventos**
+(`apps/server/scripts/generate-api-docs.mts`), não escrita à mão:
+
+- **OpenAPI 3.1** (`/docs/openapi.json`) — as rotas HTTP: `POST
+  /internal/emit` (schema do envelope por tipo, todos os códigos de erro) e
+  `GET /healthz`.
+- **AsyncAPI 3** (`/docs/asyncapi.yaml`) — a superfície Socket.IO:
+  `realtime:event`, `realtime:subscribe`/`realtime:unsubscribe`, o
+  handshake JWT, e as notas de ciclo de vida da conexão (token buscado a
+  cada reconexão, re-subscribe ao reconectar, um único listener).
+- **JSON Schema** por evento (`/docs/schemas/<tipo>.schema.json`) e um
+  **`.d.ts` sem dependências** (`/docs/realtime-events.ts`) — copie este
+  último para o seu projeto; não é um pacote instalável.
+
+A UI em `/docs` (Scalar para o OpenAPI, `@asyncapi/web-component` para o
+AsyncAPI) é vendorizada a partir de `node_modules` — sem CDN, funciona
+offline. `pnpm docs:generate` regenera tudo localmente, incluindo
+`docs/api/vendor/` (gitignored, reconstruído a cada geração a partir das
+devDependencies `@scalar/api-reference`/`@asyncapi/web-component`); `pnpm
+docs:check` (parte de `pnpm verify` e do CI, roda antes dos testes por
+causa desse vendoring) falha se `docs/api/` divergir do registry.
+
+As seções abaixo são um resumo rápido — `/docs` é a fonte de verdade para
+todos os códigos de resposta, schemas e o handshake completo.
 
 ## Contrato de ingestão (`POST /internal/emit`)
 
@@ -176,10 +209,14 @@ decodificados** desse valor — não com a string base64 em si
 servidor decodifica da mesma forma por padrão; veja `JWT_SECRET_ENCODING` em
 `.env.example` para desativar isso caso o segredo seja texto puro.
 
-No front:
+Não há um pacote `@realtime-events/*` para instalar (nada é publicado em
+registry algum). `apps/playground/src/realtime/` é a implementação de
+referência de `RealtimeProvider` + hooks — copie essa pasta e
+`docs/api/realtime-events.ts` (gerado, sem dependências) para o seu
+projeto. No front:
 
 ```tsx
-import { RealtimeProvider } from "@realtime-events/client-react";
+import { RealtimeProvider } from "./realtime"; // copiado de apps/playground/src/realtime/
 
 async function getToken() {
 	const res = await fetch("/api/realtime/token");
@@ -198,12 +235,13 @@ um token fixo, ele expira em minutos.
 Para assinar/atualizar uma parte específica da tela:
 
 ```tsx
-import { useRealtimeEvent, useEntitySubscription } from "@realtime-events/client-react";
+import { useRealtimeEvent, useEntitySubscription } from "./realtime";
+import type { OrderUpdatedPayload } from "./realtime/generated/realtime-events"; // copiado de /docs
 
 function OrderPanel({ orderId }: { orderId: number }) {
 	useEntitySubscription("order", orderId); // entra na sala da entidade
 
-	useRealtimeEvent("order.updated", event => {
+	useRealtimeEvent<OrderUpdatedPayload>("order.updated", event => {
 		if (event.payload.orderId === orderId) refetchOrder();
 	});
 
@@ -211,17 +249,25 @@ function OrderPanel({ orderId }: { orderId: number }) {
 }
 ```
 
+Três detalhes do ciclo de vida da conexão que a implementação de referência
+já resolve e vale copiar em vez de reescrever (detalhados em
+`/docs/asyncapi.yaml`): `getToken` é reinvocado a cada (re)conexão, não
+cacheado; salas de entidade são reassinadas quando a conexão volta a ficar
+pronta (não sobrevivem a uma reconexão); e existe um único
+`socket.on("realtime:event")`, com fan-out por `type`.
+
 ## Adicionando um novo tipo de notificação
 
 Caminho preferido: a skill `/new-event`
 (`.claude/skills/new-event/SKILL.md`) entrevista você sobre os campos do
 payload e as regras de audiência, e gera o arquivo do evento, o registro, um
-teste, um envelope de exemplo, docs com snippet PHP + React, e prova a
-entrega ponta a ponta contra o servidor real.
+teste, um envelope de exemplo, docs com snippet PHP, regenera `docs/api/`
+(OpenAPI/AsyncAPI/JSON Schema/`.d.ts`), e prova a entrega ponta a ponta
+contra o servidor real.
 
 Passo a passo manual, caso não esteja usando a skill:
 
-1. Crie `packages/contracts/src/events/<nome>.ts`:
+1. Crie `apps/server/src/contracts/events/<nome>.ts`:
 
     ```ts
     import { z } from "zod";
@@ -238,13 +284,14 @@ Passo a passo manual, caso não esteja usando a skill:
     });
     ```
 
-2. Registre em `packages/contracts/src/events/index.ts`:
+2. Registre em `apps/server/src/contracts/events/index.ts`:
 
     ```ts
     export const registry = createRegistry().register(orderUpdatedEvent).register(invoicePaidEvent);
     ```
 
-3. Rode `pnpm build` (ou `pnpm --filter @realtime-events/contracts dev` em watch).
+3. Rode `pnpm docs:generate` para atualizar `docs/api/` (senão
+   `pnpm docs:check` falha no `pnpm verify`/CI).
 
 Nada mais muda: o servidor valida automaticamente contra o schema
 registrado (tipo desconhecido = `422`), e o front assina com
@@ -265,11 +312,10 @@ docker compose up --build
 ```
 
 O `Dockerfile` é multi-stage: instala e builda com devDependencies num
-stage, depois reinstala só as dependências de produção preservando a
-estrutura do workspace (os symlinks internos do pnpm são relativos, então
-sobrevivem ao `COPY` entre stages), e a imagem final não carrega toolchain
-de build. Variáveis obrigatórias: `INGEST_HMAC_SECRET`, `JWT_SECRET` (ver
-`.env.example`).
+stage (incluindo `pnpm docs:generate`, para `docs/api` ir na imagem),
+depois reinstala só as dependências de produção preservando a estrutura do
+workspace, e a imagem final não carrega toolchain de build. Variáveis
+obrigatórias: `INGEST_HMAC_SECRET`, `JWT_SECRET` (ver `.env.example`).
 
 ## Variáveis de ambiente
 
