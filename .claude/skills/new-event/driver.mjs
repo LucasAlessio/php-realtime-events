@@ -20,7 +20,7 @@ const __filename = fileURLToPath(import.meta.url);
 const SKILL_DIR = path.dirname(__filename);
 const ROOT = path.resolve(SKILL_DIR, "../../..");
 
-const CONTRACTS_EVENTS_DIR = path.join(ROOT, "packages/contracts/src/events");
+const CONTRACTS_EVENTS_DIR = path.join(ROOT, "apps/server/src/contracts/events");
 const EVENTS_INDEX_FILE = path.join(CONTRACTS_EVENTS_DIR, "index.ts");
 const SAMPLES_DIR = path.join(SKILL_DIR, "samples");
 const DOCS_DIR = path.join(ROOT, "docs/events");
@@ -218,8 +218,10 @@ function renderDoc(spec, samplePath) {
 
 ${spec.description}
 
-Arquivo do contrato: \`packages/contracts/src/events/${kebab}.ts\`.
+Arquivo do contrato: \`apps/server/src/contracts/events/${kebab}.ts\`.
 Sample de envelope: \`.claude/skills/new-event/samples/${kebab}.json\`.
+Documentação gerada (OpenAPI/AsyncAPI/JSON Schema/\`.d.ts\`): \`docs/api/\`
+(veja \`/docs\` no servidor, ou rode \`pnpm docs:generate\`).
 
 ## Payload
 
@@ -281,9 +283,17 @@ curl_exec($ch);
 
 ## Consumir no front (React)
 
+Não há um pacote \`@realtime-events/*\` para instalar — o projeto não é
+publicado em nenhum registry. Baixe \`/docs/realtime-events.ts\` (gerado por
+\`pnpm docs:generate\`, sem dependências) para o seu projeto e use o hook de
+referência em \`apps/playground/src/realtime/\` (ou reimplemente-o — veja a
+nota de ciclo de vida da conexão em \`docs/api/asyncapi.yaml\`: token buscado
+a cada reconexão, re-subscribe ao reconectar, um único listener em
+\`realtime:event\`):
+
 \`\`\`tsx
-import { useRealtimeEvent } from "@realtime-events/client-react";
-import type { ${pascal}Payload } from "@realtime-events/contracts";
+import { useRealtimeEvent } from "./realtime"; // apps/playground/src/realtime/ como referência
+import type { ${pascal}Payload } from "./realtime/generated/realtime-events"; // copiado de /docs
 
 useRealtimeEvent<${pascal}Payload>("${spec.type}", (event) => {
   // event.payload é ${pascal}Payload; event.audience NUNCA chega aqui
@@ -326,7 +336,7 @@ function phpScalar(value) {
 }
 
 // ---------------------------------------------------------------------------
-// Patch de packages/contracts/src/events/index.ts
+// Patch de apps/server/src/contracts/events/index.ts
 // ---------------------------------------------------------------------------
 
 function parseEventsIndex(content) {
@@ -403,6 +413,18 @@ function runEslintFix(files) {
 	spawnSync(eslint, ["--fix", "--no-warn-ignored", ...files], { cwd: ROOT, stdio: "ignore" });
 }
 
+// Regenera docs/api (OpenAPI/AsyncAPI/JSON Schema/`.d.ts`) a partir do
+// registry — ao contrário do `runEslintFix` acima, isto NÃO é best-effort:
+// scaffold/remove deixariam docs/api desatualizado (e `pnpm docs:check`
+// vermelho no CI) se este passo fosse pulado ou silenciosamente ignorado.
+function runDocsGenerate() {
+	const result = spawnSync("pnpm", ["--filter", "@realtime-events/server", "run", "docs:generate"], {
+		cwd: ROOT,
+		stdio: "inherit",
+	});
+	if (result.status !== 0) fail("pnpm docs:generate falhou — verifique o evento antes de continuar");
+}
+
 // ---------------------------------------------------------------------------
 // subcomandos
 // ---------------------------------------------------------------------------
@@ -438,6 +460,7 @@ function cmdScaffold(args) {
 	// `jsonc/indent` exige tab. Rodar aqui evita depender de o programador
 	// lembrar de `pnpm lint:fix` antes de olhar o diff.
 	runEslintFix([eventFile, testFile, EVENTS_INDEX_FILE, samplePath]);
+	runDocsGenerate();
 
 	const rel = p => path.relative(ROOT, p);
 	console.log("criado:");
@@ -445,10 +468,11 @@ function cmdScaffold(args) {
 	console.log(`  ${rel(testFile)}`);
 	console.log(`  ${rel(samplePath)}`);
 	console.log(`  ${rel(docPath)}`);
-	console.log(`patch: ${rel(EVENTS_INDEX_FILE)}`);
+	console.log("patch:");
+	console.log(`  ${rel(EVENTS_INDEX_FILE)}`);
+	console.log("  docs/api/ (openapi.json, asyncapi.yaml, schemas/, realtime-events.ts)");
 	console.log("");
 	console.log("próximos passos:");
-	console.log("  pnpm --filter @realtime-events/contracts run build");
 	console.log("  pnpm test");
 	console.log(`  node ${rel(__filename)} verify --type ${spec.type}`);
 }
@@ -470,7 +494,9 @@ function cmdRemove(args) {
 		if (existsSync(f)) unlinkSync(f);
 	}
 
-	console.log(`removido: ${type} (${kebab}.ts e derivados)`);
+	runDocsGenerate();
+
+	console.log(`removido: ${type} (${kebab}.ts e derivados; docs/api regenerado)`);
 }
 
 function cmdVerify(args) {

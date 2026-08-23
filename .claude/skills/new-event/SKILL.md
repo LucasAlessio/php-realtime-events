@@ -4,12 +4,13 @@ description: Scaffold a new realtime notification type end-to-end — interviews
 ---
 
 Guided scaffolding for a new notification `type` in this project's
-`EventRegistry` (see `packages/contracts/src/events/` and
+`EventRegistry` (see `apps/server/src/contracts/events/` and
 `CLAUDE.md`'s "Adding a new notification type"). You interview the user for
 the payload and audience, hand a spec to
 `.claude/skills/new-event/driver.mjs`, and it generates every derived
-artifact and proves delivery end-to-end. All paths below are relative to the
-repo root.
+artifact — including regenerating `docs/api/` (OpenAPI/AsyncAPI/JSON
+Schema/`.d.ts`, see `apps/server/scripts/generate-api-docs.mts`) — and
+proves delivery end-to-end. All paths below are relative to the repo root.
 
 ## 1. Interview the user
 
@@ -17,7 +18,7 @@ Ask (via `AskUserQuestion` or plain conversation — whatever fits) until you
 can write the spec below. Don't skip straight to guessing field types.
 
 - **`type`** — dotted, lowercase, `dominio.acao` (e.g. `invoice.paid`). Must
-  not already exist in `packages/contracts/src/events/index.ts`.
+  not already exist in `apps/server/src/contracts/events/index.ts`.
 - **`v`** — defaults to `1`. Only bump for an existing type when the payload
   shape changes incompatibly.
 - **`description`** — one sentence, in Portuguese (matches every existing
@@ -93,21 +94,23 @@ file if that's more convenient.)
 
 This generates, all commented in Portuguese to match the codebase:
 
-| File                                            | What                                                                                                                                                        |
-| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/contracts/src/events/<kebab>.ts`      | `<camel>PayloadSchema`, `export type <Pascal>Payload`, `<camel>Event = defineEvent(...)`                                                                    |
-| `packages/contracts/src/events/<kebab>.test.ts` | valid sample parses; an invalid payload is rejected; type is registered                                                                                     |
-| `.claude/skills/new-event/samples/<kebab>.json` | a complete, valid envelope — used by `verify` and as the exact reference for the PHP side                                                                   |
-| `docs/events/<kebab>.md`                        | payload field table, the resulting room names, the sample envelope, a ready PHP `curl`+HMAC snippet, and a `useRealtimeEvent<Pascal Payload>` React snippet |
-| `packages/contracts/src/events/index.ts`        | patched in place: import + `.register(...)` + `export *`, re-sorted alphabetically and reformatted with `eslint --fix`                                      |
+| File                                                  | What                                                                                                                                                         |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `apps/server/src/contracts/events/<kebab>.ts`         | `<camel>PayloadSchema`, `export type <Pascal>Payload`, `<camel>Event = defineEvent(...)`                                                                    |
+| `apps/server/src/contracts/events/<kebab>.test.ts`    | valid sample parses; an invalid payload is rejected; type is registered                                                                                     |
+| `.claude/skills/new-event/samples/<kebab>.json`       | a complete, valid envelope — used by `verify` and as the exact reference for the PHP side                                                                   |
+| `docs/events/<kebab>.md`                              | payload field table, the resulting room names, the sample envelope, a ready PHP `curl`+HMAC snippet, and a front-end consumption snippet                    |
+| `apps/server/src/contracts/events/index.ts`           | patched in place: import + `.register(...)` + `export *`, re-sorted alphabetically and reformatted with `eslint --fix`                                      |
+| `docs/api/` (openapi.json, asyncapi.yaml, schemas/, realtime-events.ts) | regenerated from the registry (`pnpm docs:generate`) so the new type shows up in `/docs` immediately — no separate step to remember |
 
 If the type is already registered, `scaffold` fails loudly and writes
-nothing.
+nothing. If `docs:generate` fails after writing the other files (e.g. a
+JSON-Schema-incompatible Zod construct), the driver exits non-zero and
+leaves the scaffold in place for you to fix and re-run.
 
 ## 3. Verify delivery end-to-end
 
 ```bash
-pnpm --filter @realtime-events/contracts run build   # server consumes dist/, not src/
 node .claude/skills/new-event/driver.mjs verify --type <type>
 ```
 
@@ -131,12 +134,14 @@ OK — "invoice.paid" entregue ponta a ponta.
 ```
 
 Also run the normal gates before handing off — the generated test file
-participates in these like any other:
+participates in these like any other, and `docs:check` confirms `docs/api/`
+(already regenerated by `scaffold`/`remove`) actually matches the registry:
 
 ```bash
 pnpm typecheck
 pnpm lint
 pnpm test
+pnpm docs:check
 ```
 
 To manually poke it against a running `pnpm dev` server (e.g. from the
@@ -170,21 +175,22 @@ deliberately does **not** touch:
   has the exact envelope and a working `curl` snippet, but wiring the real
   trigger in PHP is out of scope here.
 - Any UI beyond the one `useRealtimeEvent` call point printed in the doc —
-  what the frontend _does_ with the event is product logic.
+  what the frontend _does_ with the event is product logic. There is no
+  `@realtime-events/*` package to install (this project isn't published to
+  any registry) — the front copies `docs/api/realtime-events.ts` (generated,
+  zero dependencies) and follows `apps/playground/src/realtime/` as the
+  reference hook implementation.
 - Business rules a Zod schema can't express (cross-field invariants, DB
   lookups) — say so if the interview surfaces one; it belongs in application
   code, not the contract.
 
 ## Gotchas
 
-- **Zod is v3, not v4** in this repo (`packages/contracts/package.json`
-  pins `^3.24.1`). `.datetime()`, `.uuid()`, and `z.ZodIssue` are v3 names —
-  don't write v4-only syntax into the `zod` field of a spec.
-- **The server reads `dist/`, tests read `src/`.** `pnpm test` works without
-  a contracts build (root `vitest.config.ts` aliases straight to `src/`),
-  but `verify` (and `pnpm dev`) need
-  `pnpm --filter @realtime-events/contracts run build` first — the driver's
-  `scaffold` output already reminds you of this.
+- **Zod is v3, not v4** in this repo (`apps/server/package.json` pins
+  `^3.25.76`). `.datetime()`, `.uuid()`, and `z.ZodIssue` are v3 names —
+  don't write v4-only syntax into the `zod` field of a spec. This also means
+  the doc generator uses `zod-to-json-schema` (not Zod v4's built-in
+  `z.toJSONSchema()`) — see `apps/server/scripts/generate-api-docs.mts`.
 - **No `tsx` at the repo root.** `pnpm exec tsx ...` from root fails with
   `ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL`; only `apps/server/node_modules/.bin/tsx`
   and `apps/playground/node_modules/.bin/tsx` exist. `driver.mjs verify`
@@ -213,9 +219,13 @@ deliberately does **not** touch:
 
 ## Troubleshooting
 
-- **`error: já existe: packages/contracts/src/events/<kebab>.ts`** —
+- **`error: já existe: apps/server/src/contracts/events/<kebab>.ts`** —
   `scaffold` refuses to overwrite; run `remove --type <type>` first if you
   want to regenerate from a corrected spec.
+- **`error: pnpm docs:generate falhou — ...`** — the spec's `zod` field used
+  a construct `zod-to-json-schema` can't convert cleanly (rare — most
+  primitives, unions, and objects work). Simplify that field's Zod
+  expression and re-run `scaffold`, or `remove --type <type>` and start over.
 - **`error: sample não encontrado: ... (rode "scaffold" primeiro)`** from
   `verify` — the type was never scaffolded, or was already `remove`d.
 - **`verify` fails with `esperava 202 do ingest, recebi 422`** — the sample
