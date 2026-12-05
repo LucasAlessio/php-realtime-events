@@ -4,12 +4,12 @@
  * /new-event) é aceito, roteado e entregue pelo pipeline real — sem
  * depender do `.env` local nem de um servidor já rodando.
  *
- * Sobe HTTP + Socket.IO numa porta efêmera reusando exatamente o padrão de
- * `apps/server/tests/integration.test.ts` (publisherBox + createHttpServer +
- * createGateway), assina um JWT para um usuário do tenant do envelope,
- * conecta um socket.io-client real, opcionalmente assina a sala de entidade
- * (`realtime:subscribe`), faz o POST assinado por HMAC em `/internal/emit`
- * e confere que o evento chega — e que `audience` não veio junto.
+ * Sobe HTTP + Socket.IO numa porta efêmera com `createRealtimeServer` (a
+ * mesma montagem do entrypoint e do teste de integração), assina um JWT
+ * para um usuário do tenant do envelope, conecta um socket.io-client real,
+ * opcionalmente assina a sala de entidade (`realtime:subscribe`), faz o POST
+ * assinado por HMAC em `/internal/emit` e confere que o evento chega — e que
+ * `audience` não veio junto.
  *
  * Uso:
  *   tsx scripts/verify-event.mts --sample <caminho-para-envelope.json>
@@ -20,13 +20,10 @@ import { REALTIME_CHANNEL, SUBSCRIBE_EVENT, type ClientEvent } from "@realtime-e
 import { SignJWT } from "jose";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import type { AddressInfo } from "node:net";
 import { io as ioClient, type Socket as ClientSocket } from "socket.io-client";
-import type { EventPublisher } from "../src/core/publisher.js";
 import { computeSignature } from "../src/http/hmac.js";
-import { createHttpServer } from "../src/http/server.js";
 import type { Logger } from "../src/logger.js";
-import { createGateway } from "../src/realtime/gateway.js";
+import { createRealtimeServer } from "../src/realtime-server.js";
 
 const HMAC_SECRET = "verify-event-hmac-secret-value";
 const JWT_SECRET = "verify-event-jwt-secret-value";
@@ -113,29 +110,15 @@ async function main(): Promise<void> {
 	const tenantId = String(envelope.audience.tenantId);
 	const userId = String(envelope.audience.userIds?.[0] ?? "verify-user");
 
-	const publisherBox: { current?: EventPublisher } = {};
-	const publisherProxy: EventPublisher = {
-		publish: (rooms, event) => publisherBox.current?.publish(rooms, event),
-	};
-
-	const httpServer = createHttpServer({
-		publisher: publisherProxy,
-		logger: silentLogger,
+	const server = await createRealtimeServer({
 		hmacSecret: HMAC_SECRET,
-		timestampToleranceSeconds: 300,
-		maxBodyBytes: 1_048_576,
-	});
-
-	const gateway = await createGateway({
-		httpServer,
 		jwtKey,
 		corsOrigins: ["http://localhost:5173"],
+		timestampToleranceSeconds: 300,
+		maxBodyBytes: 1_048_576,
 		logger: silentLogger,
 	});
-	publisherBox.current = gateway.publisher;
-
-	await new Promise<void>(resolve => httpServer.listen(0, resolve));
-	const port = (httpServer.address() as AddressInfo).port;
+	const port = await server.listen(0);
 
 	let exitCode = 0;
 	let client: ClientSocket | undefined;
@@ -189,8 +172,7 @@ async function main(): Promise<void> {
 		console.error(`FALHOU: ${err instanceof Error ? err.message : String(err)}`);
 	} finally {
 		client?.close();
-		gateway.io.close();
-		await new Promise<void>(resolve => httpServer.close(() => resolve()));
+		await server.close();
 	}
 
 	process.exit(exitCode);

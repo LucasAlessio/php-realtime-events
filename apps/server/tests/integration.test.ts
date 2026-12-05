@@ -1,14 +1,11 @@
 import { REALTIME_CHANNEL, SUBSCRIBE_EVENT, UNSUBSCRIBE_EVENT } from "@realtime-events/contracts";
 import { SignJWT } from "jose";
 import { randomUUID } from "node:crypto";
-import type { AddressInfo } from "node:net";
 import { io as ioClient, type Socket as ClientSocket } from "socket.io-client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { EventPublisher } from "../src/core/publisher.js";
 import { computeSignature } from "../src/http/hmac.js";
-import { createHttpServer } from "../src/http/server.js";
 import type { Logger } from "../src/logger.js";
-import { createGateway } from "../src/realtime/gateway.js";
+import { createRealtimeServer } from "../src/realtime-server.js";
 
 /**
  * Sobe o pipeline real (HTTP de ingestão + gateway Socket.IO) numa porta
@@ -41,38 +38,17 @@ interface TestServer {
 }
 
 async function startTestServer(): Promise<TestServer> {
-	const publisherBox: { current?: EventPublisher } = {};
-	const publisherProxy: EventPublisher = {
-		publish: (rooms, event) => publisherBox.current?.publish(rooms, event),
-	};
-
-	const httpServer = createHttpServer({
-		publisher: publisherProxy,
-		logger: silentLogger,
+	const server = await createRealtimeServer({
 		hmacSecret: HMAC_SECRET,
-		timestampToleranceSeconds: 300,
-		maxBodyBytes: 1_048_576,
-	});
-
-	const gateway = await createGateway({
-		httpServer,
 		jwtKey,
 		corsOrigins: ["http://localhost:5173"],
+		timestampToleranceSeconds: 300,
+		maxBodyBytes: 1_048_576,
 		logger: silentLogger,
 	});
-	publisherBox.current = gateway.publisher;
+	const port = await server.listen(0);
 
-	await new Promise<void>(resolve => httpServer.listen(0, resolve));
-	const address = httpServer.address() as AddressInfo;
-
-	return {
-		port: address.port,
-		close: () =>
-			new Promise<void>((resolve, reject) => {
-				gateway.io.close();
-				httpServer.close(err => (err ? reject(err) : resolve()));
-			}),
-	};
+	return { port, close: () => server.close() };
 }
 
 function connectClient(port: number, token: string): Promise<ClientSocket> {

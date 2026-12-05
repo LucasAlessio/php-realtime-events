@@ -130,10 +130,17 @@ Ports & Adapters. The domain layer doesn't know HTTP or Socket.IO exist.
       with the token's `tenantId` prefix — the client picks the entity, never
       the tenant, so cross-tenant subscription isn't reachable even in
       principle.
-    - `main.ts` — composition root. Note the `publisherBox` pattern: the
-      HTTP server needs an `EventPublisher` at construction time, but the
+    - `realtime-server.ts` — `createRealtimeServer(opts)` is the only place
+      that calls `createHttpServer` and `createGateway`; it returns just
+      `{ listen(port), close() }`. Note the `publisherBox` pattern inside it:
+      the HTTP server needs an `EventPublisher` at construction time, but the
       real publisher only exists after the Socket.IO gateway is created
       _from_ that same HTTP server. A mutable box breaks the circularity.
+      `main.ts`, the integration test and `scripts/verify-event.mts` all use
+      this module — don't reassemble the server by hand elsewhere.
+    - `main.ts` — composition root: loads `.env`, maps `Config` to
+      `RealtimeServerOptions`, logs `"server listening"`, and owns
+      `SIGINT`/`SIGTERM` (calls `close()`, then exits).
     - `logger.ts` — a tiny interface wrapping `console.*` as one-line JSON.
       Deliberately not pino/winston (per project decision) — swapping the
       implementation means editing this one file.
