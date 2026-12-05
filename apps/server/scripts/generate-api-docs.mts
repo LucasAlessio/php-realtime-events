@@ -628,35 +628,48 @@ ${unionMembers};
 }
 
 // ---------------------------------------------------------------------------
-// docs/api/index.html — shell servido em GET /docs. Carrega Scalar (OpenAPI)
-// e o viewer do AsyncAPI por CDN: a UI bonita precisa de internet, mas os
-// specs crus (openapi.json, asyncapi.yaml, schemas/*.json, realtime-events.ts)
-// funcionam offline e abrem em qualquer editor/validador dessas specs.
+// docs/api/{index,http,events}.html — três páginas servidas sob GET /docs,
+// /docs/http e /docs/events (docs-route.ts resolve caminho sem extensão para
+// o .html correspondente). Antes disto era uma página só com duas <section>
+// por âncora; virou três páginas com o MESMO conteúdo, só redistribuído, para
+// que quem integra o PHP (HTTP/OpenAPI) e quem consome eventos no front
+// (Socket.IO/AsyncAPI) não dividam a mesma rolagem. Scalar e o viewer do
+// AsyncAPI são vendorizados de node_modules (vendorAssets(), abaixo) — não
+// dependem de CDN nem de internet; só os specs crus é que já funcionavam
+// offline antes disso.
 // ---------------------------------------------------------------------------
 
-function buildIndexHtml(events: EventDoc[]): string {
-	// Caminhos ABSOLUTOS (`/docs/...`), de propósito — `GET /docs` (sem barra
-	// final) serve este HTML nesse mesmo caminho, e um link/fetch relativo
-	// (`./asyncapi.yaml`) resolveria contra a raiz (`/asyncapi.yaml`, que não
-	// existe) em vez de `/docs/asyncapi.yaml`, por causa de como a resolução
-	// de URL relativa trata a ausência da barra final. Isso já causou um bug
-	// real: o 404 JSON (`{"error":"not_found"}`) também é YAML válido (um
-	// mapping), então o viewer de AsyncAPI o aceitava como documento e falhava
-	// com "the 'asyncapi' field as string is missing" em vez de um 404 óbvio.
-	const eventLinks = events
-		.map(event => `\t\t\t\t<li><a href="/docs/schemas/${event.kebab}.schema.json"><code>${event.definition.type}</code></a> (v${event.definition.v})</li>`)
+type PageId = "index" | "http" | "events";
+
+const PAGES: ReadonlyArray<{ id: PageId; href: string; label: string }> = [
+	{ id: "index", href: "/docs", label: "Visão geral" },
+	{ id: "http", href: "/docs/http", label: "HTTP (OpenAPI)" },
+	{ id: "events", href: "/docs/events", label: "Socket.IO (AsyncAPI)" },
+];
+
+// Indentação e auto-fechamento de tags aqui batem exatamente com o que
+// `@html-eslint` (eslint.config.js) exigiria de qualquer `.html` do repo —
+// ao contrário de openapi.json/asyncapi.yaml/realtime-events.ts, estes
+// arquivos NÃO estão na lista de exceções do lint (são um template escrito à
+// mão, não dados serializados), então precisam nascer já conformes.
+function renderPage(active: PageId, title: string, body: string): string {
+	const navLinks = PAGES
+		.map(page => `\t\t\t<a href="${page.href}"${page.id === active ? " aria-current=\"page\"" : ""}>${page.label}</a>`)
 		.join("\n");
 
-	// Indentação e auto-fechamento de tags aqui batem exatamente com o que
-	// `@html-eslint` (eslint.config.js) exigiria de qualquer `.html` do repo —
-	// ao contrário de openapi.json/asyncapi.yaml/realtime-events.ts, este
-	// arquivo NÃO está na lista de exceções do lint (é um template escrito à
-	// mão, não um dado serializado), então precisa nascer já conforme.
+	// Caminhos ABSOLUTOS (`/docs/...`), de propósito — as três páginas vivem
+	// em profundidades diferentes sob `/docs` (`/docs`, `/docs/http`,
+	// `/docs/events`), e um link/fetch relativo (`./asyncapi.yaml`)
+	// resolveria de forma diferente em cada uma. Isso já causou um bug real:
+	// o 404 JSON (`{"error":"not_found"}`) também é YAML válido (um
+	// mapping), então o viewer de AsyncAPI o aceitava como documento e
+	// falhava com "the 'asyncapi' field as string is missing" em vez de um
+	// 404 óbvio.
 	return `<!doctype html>
 <html lang="pt-BR">
 	<head>
 		<meta charset="utf-8" />
-		<title>Realtime Events — API Docs</title>
+		<title>${title}</title>
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<style>
 			* { box-sizing: border-box; }
@@ -674,34 +687,60 @@ function buildIndexHtml(events: EventDoc[]): string {
 			<p>Gerado a partir do registry de eventos. Fonte: <code>apps/server/scripts/generate-api-docs.mts</code>.</p>
 		</header>
 		<nav>
-			<a href="#openapi">HTTP (OpenAPI)</a>
-			<a href="#asyncapi">Socket.IO (AsyncAPI)</a>
+${navLinks}
 			<a href="/docs/realtime-events.ts" target="_blank">realtime-events.ts</a>
 			<a href="/docs/openapi.json" target="_blank">openapi.json</a>
 			<a href="/docs/asyncapi.yaml" target="_blank">asyncapi.yaml</a>
 		</nav>
-		<section>
-			<h2>Tipos de evento registrados</h2>
+${body}
+	</body>
+</html>
+`;
+}
+
+function buildIndexHtml(): string {
+	const body = `\t\t<section>
+			<h2>Documentação</h2>
 			<ul>
-${eventLinks}
+				<li><a href="/docs/http">HTTP (OpenAPI)</a> — o que o PHP envia para este servidor (<code>POST /internal/emit</code>, <code>GET /healthz</code>).</li>
+				<li><a href="/docs/events">Socket.IO (AsyncAPI)</a> — os eventos entregues ao browser, e os tipos de evento registrados.</li>
 			</ul>
-		</section>
-		<section id="openapi">
+		</section>`;
+
+	return renderPage("index", "Realtime Events — API Docs", body);
+}
+
+function buildHttpHtml(): string {
+	const body = `\t\t<section id="openapi">
 			<h2>HTTP — <code>/internal/emit</code>, <code>/healthz</code></h2>
 			<div id="scalar-container"></div>
 			<script type="module">
 			import { createApiReference } from "/docs/vendor/scalar/browser/standalone.esm.js";
 			createApiReference("#scalar-container", { url: "/docs/openapi.json" });
 			</script>
+		</section>`;
+
+	return renderPage("http", "Realtime Events — HTTP (OpenAPI)", body);
+}
+
+function buildEventsHtml(events: EventDoc[]): string {
+	const eventLinks = events
+		.map(event => `\t\t\t\t<li><a href="/docs/schemas/${event.kebab}.schema.json"><code>${event.definition.type}</code></a> (v${event.definition.v})</li>`)
+		.join("\n");
+
+	const body = `\t\t<section>
+			<h2>Tipos de evento registrados</h2>
+			<ul>
+${eventLinks}
+			</ul>
 		</section>
 		<section id="asyncapi">
 			<h2>Socket.IO — <code>realtime:event</code>, <code>realtime:subscribe</code>, <code>realtime:unsubscribe</code></h2>
 			<asyncapi-component schemaUrl="/docs/asyncapi.yaml" cssImportPath="/docs/vendor/asyncapi/default.min.css"></asyncapi-component>
 			<script src="/docs/vendor/asyncapi/lib/asyncapi-web-component.js"></script>
-		</section>
-	</body>
-</html>
-`;
+		</section>`;
+
+	return renderPage("events", "Realtime Events — Socket.IO (AsyncAPI)", body);
 }
 
 // ---------------------------------------------------------------------------
@@ -724,7 +763,9 @@ async function buildGeneratedFiles(): Promise<Map<string, string>> {
 	const realtimeEventsTs = await buildRealtimeEventsTs(events);
 	files.set("realtime-events.ts", realtimeEventsTs);
 
-	files.set("index.html", buildIndexHtml(events));
+	files.set("index.html", buildIndexHtml());
+	files.set("http.html", buildHttpHtml());
+	files.set("events.html", buildEventsHtml(events));
 
 	return files;
 }

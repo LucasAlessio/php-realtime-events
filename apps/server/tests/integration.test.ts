@@ -257,6 +257,37 @@ describe("/docs (API docs gerados por pnpm docs:generate)", () => {
 		expect(slash.status).toBe(200);
 	});
 
+	it("splits OpenAPI and AsyncAPI into their own pages, index.html linking to both", async () => {
+		const index = await fetch(`http://localhost:${server.port}/docs`);
+		const indexBody = await index.text();
+		expect(indexBody).toContain("/docs/http");
+		expect(indexBody).toContain("/docs/events");
+		// The shared shell's <style> block mentions `#scalar-container` in a
+		// CSS selector on every page (harmless), so assert on the actual
+		// elements instead of the bare string.
+		expect(indexBody).not.toContain("id=\"scalar-container\"");
+		expect(indexBody).not.toContain("<asyncapi-component");
+
+		for (const path of ["/docs/http", "/docs/http.html"]) {
+			const response = await fetch(`http://localhost:${server.port}${path}`);
+			expect(response.status).toBe(200);
+			expect(response.headers.get("content-type")).toMatch(/text\/html/);
+			expect(await response.text()).toContain("id=\"scalar-container\"");
+		}
+
+		const events = await fetch(`http://localhost:${server.port}/docs/events`);
+		expect(events.status).toBe(200);
+		expect(events.headers.get("content-type")).toMatch(/text\/html/);
+		const eventsBody = await events.text();
+		expect(eventsBody).toContain("schemaUrl=\"/docs/asyncapi.yaml\"");
+		expect(eventsBody).toContain("order.updated");
+	});
+
+	it("404s on an unknown extensionless path under /docs", async () => {
+		const response = await fetch(`http://localhost:${server.port}/docs/does-not-exist`);
+		expect(response.status).toBe(404);
+	});
+
 	it("serves the generated openapi.json, describing /internal/emit", async () => {
 		const response = await fetch(`http://localhost:${server.port}/docs/openapi.json`);
 		expect(response.status).toBe(200);

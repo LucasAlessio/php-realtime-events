@@ -9,8 +9,9 @@ export interface DocsRouteDeps {
 }
 
 // Allowlist de extensão — os únicos tipos de arquivo que `docs/api` contém.
-// Qualquer coisa fora disto (inclusive sem extensão) é 404, o que também
-// fecha a porta para servir algo além do que o gerador escreveu ali.
+// Caminho sem extensão é resolvido para `.html` antes de chegar aqui (ver
+// `handleDocsRequest`); qualquer outra extensão fora desta lista é 404, o
+// que também fecha a porta para servir algo além do que o gerador escreveu.
 const CONTENT_TYPES: Record<string, string> = {
 	".html": "text/html; charset=utf-8",
 	".json": "application/json; charset=utf-8",
@@ -32,9 +33,11 @@ function sendPlainText(res: ServerResponse, status: number, message: string): vo
 
 /**
  * Serve os artefatos estáticos de `docs/api` (OpenAPI, AsyncAPI, JSON
- * Schema, o `.d.ts` sem dependências, e a UI em `index.html`) sob `/docs`.
- * `GET /docs` e `GET /docs/` resolvem para `index.html`; qualquer outro
- * caminho sob `/docs/` é relativo a `docsDir`.
+ * Schema, o `.d.ts` sem dependências, e as três páginas HTML da UI —
+ * `index.html`/`http.html`/`events.html`) sob `/docs`. `GET /docs` resolve
+ * para `index.html`, e qualquer outro caminho sem extensão sob `/docs/`
+ * (`/docs/http`, `/docs/events`) resolve para o `.html` correspondente;
+ * caminhos com extensão explícita são relativos a `docsDir` como estão.
  *
  * Normaliza e confere que o caminho resolvido continua dentro de `docsDir`
  * antes de ler — sem isso, `/docs/../../.env` escaparia do diretório.
@@ -48,7 +51,16 @@ export async function handleDocsRequest(
 	// pathname importa para resolver um arquivo em disco.
 	const { pathname } = new URL(req.url ?? "/", "http://localhost");
 	const afterPrefix = pathname === "/docs" ? "/" : pathname.slice("/docs".length);
-	const subPath = afterPrefix === "/" || afterPrefix === "" ? "/index.html" : afterPrefix;
+	// Barra final é cosmética (`/docs/events/` === `/docs/events`).
+	const trimmed = afterPrefix.length > 1 && afterPrefix.endsWith("/")
+		? afterPrefix.slice(0, -1)
+		: afterPrefix;
+	const base = trimmed === "/" || trimmed === "" ? "/index" : trimmed;
+	// Caminho sem extensão é uma das páginas HTML geradas (`/docs/http`,
+	// `/docs/events`, `/docs` → `/index`) — generate-api-docs.mts as escreve
+	// sem exigir o `.html` na URL. Um `.html`/`.json`/etc. explícito na
+	// requisição segue intocado.
+	const subPath = path.extname(base) === "" ? `${base}.html` : base;
 
 	const ext = path.extname(subPath);
 	const contentType = CONTENT_TYPES[ext];

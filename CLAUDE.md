@@ -120,7 +120,10 @@ Ports & Adapters. The domain layer doesn't know HTTP or Socket.IO exist.
       bad event in `{ events: [...] }` rejects the whole batch with `422`
       and per-index errors.
     - `http/docs-route.ts` — serves `docs/api` (generated, see below) under
-      `GET /docs`. Path-normalizes and refuses anything that resolves
+      `GET /docs`. An extensionless path resolves to the matching `.html`
+      page (`/docs` → `index.html`, `/docs/http` → `http.html`,
+      `/docs/events` → `events.html`); anything with an explicit extension
+      is served as-is. Path-normalizes and refuses anything that resolves
       outside `docsDir` before reading.
     - `realtime/auth.ts` — `io.use()` middleware validating the JWT
       (HS256, claims `sub` → `userId`, `tenantId`) and attaching
@@ -149,16 +152,21 @@ Ports & Adapters. The domain layer doesn't know HTTP or Socket.IO exist.
       (the same object the ingestion route validates against — no second
       source of truth) and writes `docs/api/`: an OpenAPI 3.1 doc for the
       HTTP routes, an AsyncAPI 3 doc for the Socket.IO surface, one JSON
-      Schema per event, and a dependency-free `realtime-events.ts` a
-      front copies into its own project. `--check` compares against what's
-      on disk instead of writing, for `pnpm docs:check` / CI. It also always
-      runs `vendorAssets()`, copying the already-built browser bundles that
+      Schema per event, a dependency-free `realtime-events.ts` a front
+      copies into its own project, and three HTML pages built from a shared
+      `renderPage()` shell — `index.html` (overview, links to the other
+      two), `http.html` (Scalar over `openapi.json`), and `events.html`
+      (registered event list + the AsyncAPI viewer over `asyncapi.yaml`).
+      `--check` compares against what's on disk instead of writing, for
+      `pnpm docs:check` / CI. It also always runs `vendorAssets()`, copying
+      the already-built browser bundles that
       `@scalar/api-reference`/`@asyncapi/web-component` publish (devDeps)
-      from `node_modules` into `docs/api/vendor/`, so `/docs`'s UI (Scalar +
-      AsyncAPI viewer) doesn't depend on a CDN. `docs/api/vendor/` is
-      gitignored — it's rebuilt from `node_modules` every run, never
-      committed — which is why `docs:check` (which runs `vendorAssets()`
-      too) has to happen before `pnpm test` in `pnpm verify`/CI, not after.
+      from `node_modules` into `docs/api/vendor/`, so `/docs/http` and
+      `/docs/events`'s UI (Scalar + AsyncAPI viewer) doesn't depend on a
+      CDN. `docs/api/vendor/` is gitignored — it's rebuilt from
+      `node_modules` every run, never committed — which is why `docs:check`
+      (which runs `vendorAssets()` too) has to happen before `pnpm test` in
+      `pnpm verify`/CI, not after.
 
 - **`apps/playground`** — not a package other code depends on; a
   throwaway-safe way to manually verify the pipeline. `vite.config.ts`

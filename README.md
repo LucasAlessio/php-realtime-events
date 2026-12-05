@@ -73,26 +73,32 @@ pnpm docs:generate # regenera docs/api a partir do registry de eventos
 
 Com o servidor rodando, `http://localhost:4000/docs` serve a documentação
 completa e sempre atualizada — **gerada a partir do `registry` de eventos**
-(`apps/server/scripts/generate-api-docs.mts`), não escrita à mão:
+(`apps/server/scripts/generate-api-docs.mts`), não escrita à mão — em três
+páginas:
 
-- **OpenAPI 3.1** (`/docs/openapi.json`) — as rotas HTTP: `POST
-  /internal/emit` (schema do envelope por tipo, todos os códigos de erro) e
-  `GET /healthz`.
-- **AsyncAPI 3** (`/docs/asyncapi.yaml`) — a superfície Socket.IO:
-  `realtime:event`, `realtime:subscribe`/`realtime:unsubscribe`, o
-  handshake JWT, e as notas de ciclo de vida da conexão (token buscado a
-  cada reconexão, re-subscribe ao reconectar, um único listener).
-- **JSON Schema** por evento (`/docs/schemas/<tipo>.schema.json`) e um
-  **`.d.ts` sem dependências** (`/docs/realtime-events.ts`) — copie este
-  último para o seu projeto; não é um pacote instalável.
+- **`/docs`** — visão geral, com links para as duas páginas abaixo.
+- **`/docs/http`** — **OpenAPI 3.1** (Scalar), o que o PHP envia para este
+  servidor: `POST /internal/emit` (schema do envelope por tipo, todos os
+  códigos de erro) e `GET /healthz`. Spec crua em `/docs/openapi.json`.
+- **`/docs/events`** — **AsyncAPI 3** (`@asyncapi/web-component`), a
+  superfície Socket.IO: `realtime:event`,
+  `realtime:subscribe`/`realtime:unsubscribe`, o handshake JWT, as notas de
+  ciclo de vida da conexão (token buscado a cada reconexão, re-subscribe ao
+  reconectar, um único listener) e a lista de tipos de evento registrados,
+  cada um linkando seu **JSON Schema** (`/docs/schemas/<tipo>.schema.json`).
+  Spec crua em `/docs/asyncapi.yaml`.
 
-A UI em `/docs` (Scalar para o OpenAPI, `@asyncapi/web-component` para o
-AsyncAPI) é vendorizada a partir de `node_modules` — sem CDN, funciona
-offline. `pnpm docs:generate` regenera tudo localmente, incluindo
-`docs/api/vendor/` (gitignored, reconstruído a cada geração a partir das
-devDependencies `@scalar/api-reference`/`@asyncapi/web-component`); `pnpm
-docs:check` (parte de `pnpm verify` e do CI, roda antes dos testes por
-causa desse vendoring) falha se `docs/api/` divergir do registry.
+Também em `/docs`: um **`.d.ts` sem dependências**
+(`/docs/realtime-events.ts`) — copie este último para o seu projeto; não é
+um pacote instalável.
+
+A UI (Scalar em `/docs/http`, `@asyncapi/web-component` em `/docs/events`)
+é vendorizada a partir de `node_modules` — sem CDN, funciona offline.
+`pnpm docs:generate` regenera tudo localmente, incluindo `docs/api/vendor/`
+(gitignored, reconstruído a cada geração a partir das devDependencies
+`@scalar/api-reference`/`@asyncapi/web-component`); `pnpm docs:check`
+(parte de `pnpm verify` e do CI, roda antes dos testes por causa desse
+vendoring) falha se `docs/api/` divergir do registry.
 
 As seções abaixo são um resumo rápido — `/docs` é a fonte de verdade para
 todos os códigos de resposta, schemas e o handshake completo.
