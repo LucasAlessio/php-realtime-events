@@ -172,8 +172,6 @@ export default defineConfig([
 		ignores: [
 			"vitest.config.ts",
 			"**/tsup.config.ts",
-			"apps/server/scripts/verify-event.mts",
-			"apps/server/tests/**/*.ts",
 		],
 		languageOptions: {
 			parserOptions: {
@@ -188,17 +186,13 @@ export default defineConfig([
 	{
 		// Todo o resto: arquivos que não são TS (eslint.config.js, o driver.mjs
 		// da skill /new-event) e arquivos .ts fora de qualquer tsconfig.json
-		// (configs de build, o script de verificação avulso, os testes de
-		// apps/server — já hoje fora do escopo de `pnpm typecheck`, que só
-		// cobre `src`). Sem projeto, as regras type-aware ficam desligadas.
+		// (configs de build). Sem projeto, as regras type-aware ficam desligadas.
 		files: [
 			"**/*.js",
 			"**/*.mjs",
 			"**/*.cjs",
 			"vitest.config.ts",
 			"**/tsup.config.ts",
-			"apps/server/scripts/verify-event.mts",
-			"apps/server/tests/**/*.ts",
 		],
 		// files: JS_FILES,
 		...tseslint.configs.disableTypeChecked,
