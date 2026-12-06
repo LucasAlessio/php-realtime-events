@@ -29,8 +29,6 @@ async function main(): Promise<void> {
 		redisEnabled: Boolean(config.REDIS_URL),
 	});
 
-	// `once`: um segundo sinal cai no comportamento padrão do Node e
-	// encerra o processo na hora, caso o `close()` demore.
 	async function shutdown(signal: NodeJS.Signals): Promise<void> {
 		logger.info("shutting down", { signal });
 
@@ -47,6 +45,8 @@ async function main(): Promise<void> {
 		}
 	}
 
+	// `once`: um segundo sinal cai no comportamento padrão do Node e
+	// encerra o processo na hora, caso o `close()` demore.
 	for (const signal of ["SIGINT", "SIGTERM"] as const) {
 		process.once(signal, () => void shutdown(signal));
 	}
