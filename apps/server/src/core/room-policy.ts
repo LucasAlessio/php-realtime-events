@@ -1,14 +1,21 @@
 import type { Audience } from "@realtime-events/contracts";
 
-export function tenantRoom(tenantId: string | number): string {
+/** A identidade autenticada de uma conexão: o tenant e o usuário, lidos
+ * dos claims do token. */
+export interface Identity {
+	tenantId: string;
+	userId: string;
+}
+
+function tenantRoom(tenantId: string | number): string {
 	return `tenant:${tenantId}`;
 }
 
-export function userRoom(tenantId: string | number, userId: string | number): string {
+function userRoom(tenantId: string | number, userId: string | number): string {
 	return `tenant:${tenantId}:user:${userId}`;
 }
 
-export function entityRoom(tenantId: string | number, entityType: string, entityId: string | number): string {
+function entityRoom(tenantId: string | number, entityType: string, entityId: string | number): string {
 	return `tenant:${tenantId}:${entityType}:${entityId}`;
 }
 
@@ -22,11 +29,11 @@ export function entityRoom(tenantId: string | number, entityType: string, entity
  *  - `userIds` presente e não vazio → uma sala por usuário.
  *  - `entity` presente → soma a sala da entidade, para quem assinou aquele
  *    recurso especificamente (ex.: "estou vendo o pedido 123").
- *  - Se NENHum dos dois foi informado → cai para a sala do tenant inteiro
+ *  - Se NENHUM dos dois foi informado → cai para a sala do tenant inteiro
  *    (broadcast). Ou seja, `entity` sozinho NARROWS a entrega para quem
  *    assinou aquela entidade — não soma o broadcast do tenant inteiro.
  */
-export function resolveRooms(audience: Audience): string[] {
+export function roomsForAudience(audience: Audience): string[] {
 	const rooms = new Set<string>();
 	const hasUserIds = Boolean(audience.userIds && audience.userIds.length > 0);
 	const hasEntity = Boolean(audience.entity);
@@ -46,4 +53,20 @@ export function resolveRooms(audience: Audience): string[] {
 	}
 
 	return [...rooms];
+}
+
+/** Salas em que uma conexão entra automaticamente: a do tenant e a do
+ * próprio usuário. */
+export function roomsOnConnect(identity: Identity): string[] {
+	return [tenantRoom(identity.tenantId), userRoom(identity.tenantId, identity.userId)];
+}
+
+/**
+ * Sala de entidade para um `realtime:subscribe` / `realtime:unsubscribe`.
+ * O tenant vem SEMPRE da `identity` (o token) — o cliente escolhe a
+ * entidade, nunca o tenant, então não existe caminho para assinar dados de
+ * outro tenant.
+ */
+export function roomForSubscription(identity: Identity, entity: { type: string; id: string | number }): string {
+	return entityRoom(identity.tenantId, entity.type, entity.id);
 }

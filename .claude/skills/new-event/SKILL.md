@@ -33,7 +33,7 @@ can write the spec below. Don't skip straight to guessing field types.
   **Repeat this rule to the user explicitly**: `userIds` and `entity` are
   _additive_ and _narrow_ the audience — the tenant-wide broadcast room is
   only used when **neither** is present. `entity` alone does **not**
-  broadcast to the whole tenant (`apps/server/src/core/resolve-rooms.ts`).
+  broadcast to the whole tenant (`apps/server/src/core/room-policy.ts`).
   Get this wrong and the scaffold will be correct but the user's mental
   model won't be.
 - Tell the user: `payload` is **not** audience-filtered by the client — it
