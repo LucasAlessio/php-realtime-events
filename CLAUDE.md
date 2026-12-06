@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-A Socket.IO server that bridges a PHP backend webhook to a React frontend:
+A Socket.IO server that bridges a PHP backend webhook to partner frontends:
 PHP receives notifications from a third-party partner, forwards them to
 this server, and the server delivers them to the right browser sessions —
 so the frontend can update parts of the page without a full reload.
@@ -20,7 +20,7 @@ server, auth, or routing.
 pnpm install                          # install all workspace deps
 
 pnpm dev                              # build contracts, then run the server (tsx watch), http://localhost:4000
-pnpm dev:playground                   # build contracts, then run the demo React app, http://localhost:5173
+pnpm dev:playground                   # build contracts, then run the demo React app (reference consumer), http://localhost:5173
 pnpm emit --type order.updated --orderId 123   # simulate the PHP webhook (HMAC-signs and POSTs /internal/emit)
 
 pnpm build                            # build all workspace packages (topological order)
@@ -81,7 +81,7 @@ Ports & Adapters. The domain layer doesn't know HTTP or Socket.IO exist.
 																									│
 																		 SocketIoPublisher (adapter)
 																									│
-																					[React browsers]
+																					[browsers]
 ```
 
 ### Workspace layout
@@ -92,8 +92,8 @@ Ports & Adapters. The domain layer doesn't know HTTP or Socket.IO exist.
   place a new notification type needs to be wired in. `parseEnvelope()`
   validates an incoming envelope against the registry and returns a typed
   `ok`/`error` result (`unknown_type` / `invalid_payload` / `invalid_envelope`).
-  Both the server and the React client import this package for shared
-  types — `apps/server` consumes it via its built `dist/` (must run
+  The server imports this package (and the playground, for shared
+  types) — `apps/server` consumes it via its built `dist/` (must run
   `pnpm --filter @realtime-events/contracts build` first, or `pnpm dev`
   which does this automatically), while **Vitest resolves it straight from
   `src/` via an alias in the root `vitest.config.ts`**, so tests don't
@@ -145,18 +145,15 @@ Ports & Adapters. The domain layer doesn't know HTTP or Socket.IO exist.
       Deliberately not pino/winston (per project decision) — swapping the
       implementation means editing this one file.
 
-- **`packages/client-react`** — `RealtimeProvider` owns the socket
-  lifecycle; `getToken` is re-invoked on every (re)connection attempt, so
-  it must never be a fixed cached token. A single `socket.on("realtime:event")`
-  feeds an internal `EventDispatcher` (`dispatcher.ts`) that fans out by
-  `type` to whatever `useRealtimeEvent(type, handler)` calls are mounted —
-  this is why there's one Socket.IO listener total, not one per
-  notification type. `useEntitySubscription` re-subscribes whenever
-  `status` transitions back to `"connected"`, because Socket.IO rooms
-  don't survive a reconnect.
-
 - **`apps/playground`** — not a package other code depends on; a
-  throwaway-safe way to manually verify the pipeline. `vite.config.ts`
+  throwaway-safe way to manually verify the pipeline, and the reference
+  consumer: `App.tsx` uses `socket.io-client` directly (there is no client
+  SDK — each partner implements its own consumer with the library it
+  prefers). It shows the contract every consumer must follow: `auth` as a
+  function so each (re)connection fetches a fresh token, one listener on
+  `REALTIME_CHANNEL` filtering by `event.type`, and re-emitting
+  `realtime:subscribe` on every `connect` because rooms don't survive a
+  reconnect. `vite.config.ts`
   registers a dev-only middleware at `/api/realtime/token` that mints a
   JWT locally (stand-in for the PHP endpoint). `scripts/emit.ts` is a CLI
   that HMAC-signs and POSTs an envelope like the PHP webhook would.
@@ -165,7 +162,7 @@ Ports & Adapters. The domain layer doesn't know HTTP or Socket.IO exist.
 
 Preferred path: `/new-event` (`.claude/skills/new-event/`) interviews you
 for the payload fields and audience rules, then generates the event file,
-registry patch, a unit test, a sample envelope, PHP/React docs, and proves
+registry patch, a unit test, a sample envelope, PHP/frontend docs, and proves
 delivery against the real server. See that skill's `SKILL.md` for details.
 
 Manual steps, if you're not using the skill:
@@ -177,8 +174,8 @@ Manual steps, if you're not using the skill:
 3. `pnpm build` (or run the contracts package in watch mode).
 
 Nothing else changes — the ingest route validates against the registry
-automatically (unknown type → `422`), and the frontend consumes it via
-`useRealtimeEvent("your.type", handler)`.
+automatically (unknown type → `422`), and frontends receive it on the
+`realtime:event` channel with `type === "your.type"`.
 
 ### Testing conventions
 

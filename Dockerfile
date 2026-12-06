@@ -21,7 +21,6 @@ WORKDIR /repo
 FROM base AS deps
 COPY pnpm-workspace.yaml package.json pnpm-lock.yaml tsconfig.base.json ./
 COPY packages/contracts/package.json packages/contracts/package.json
-COPY packages/client-react/package.json packages/client-react/package.json
 COPY apps/server/package.json apps/server/package.json
 COPY apps/playground/package.json apps/playground/package.json
 RUN pnpm install --frozen-lockfile
@@ -37,7 +36,7 @@ RUN pnpm --filter @realtime-events/server run build
 # de produção, preservando a estrutura de diretórios do workspace ----
 FROM build AS prune
 RUN rm -rf node_modules packages/contracts/node_modules apps/server/node_modules \
-  packages/client-react/node_modules apps/playground/node_modules
+  apps/playground/node_modules
 RUN pnpm install --frozen-lockfile --prod
 
 # ---- runtime: imagem final, sem toolchain de build nem devDependencies ----

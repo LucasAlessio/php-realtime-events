@@ -1,14 +1,17 @@
 import {
-	RealtimeProvider,
-	useEntitySubscription,
-	useRealtimeEvent,
-	useRealtimeStatus,
-} from "@realtime-events/client-react";
-import type { ClientEvent } from "@realtime-events/contracts";
-import { useState } from "react";
+	REALTIME_CHANNEL,
+	SUBSCRIBE_EVENT,
+	UNSUBSCRIBE_EVENT,
+	type ClientEvent,
+	type SubscribePayload,
+} from "@realtime-events/contracts";
+import { useEffect, useState } from "react";
+import { io } from "socket.io-client";
 
 const SERVER_URL = import.meta.env["VITE_SERVER_URL"] ?? "http://localhost:4000";
 const DEMO_ORDER_ID = 123;
+
+type Status = "connecting" | "connected" | "reconnecting" | "disconnected" | "error";
 
 /**
  * Em produção isto é um fetch para o endpoint do PHP
@@ -25,63 +28,88 @@ async function getToken(): Promise<string> {
 	return data.token;
 }
 
-function StatusBadge() {
-	const status = useRealtimeStatus();
-
-	return <span data-status={status}>{status}</span>;
-}
-
-function OrderWatcher() {
+/**
+ * Implementação de referência de um consumidor, usando `socket.io-client`
+ * diretamente — cada parceiro faz a própria integração com a lib que
+ * preferir. Os pontos que todo consumidor precisa respeitar:
+ * - `auth` como função: busca um token novo a cada (re)conexão;
+ * - um listener em `REALTIME_CHANNEL`, filtrando por `event.type`;
+ * - reassinar as salas de entidade a cada `connect`, porque salas não
+ *   sobrevivem à reconexão.
+ */
+export function App() {
+	const [status, setStatus] = useState<Status>("connecting");
 	const [events, setEvents] = useState<ClientEvent[]>([]);
 
-	// Prova a sala de entidade: só recebe eventos do pedido 123 enquanto
-	// este componente estiver montado.
-	useEntitySubscription("order", DEMO_ORDER_ID);
+	useEffect(() => {
+		const subscription: SubscribePayload = { entityType: "order", entityId: DEMO_ORDER_ID };
 
-	useRealtimeEvent("order.updated", event => {
-		setEvents(prev => [event, ...prev].slice(0, 20));
-	});
+		const socket = io(SERVER_URL, {
+			transports: ["websocket", "polling"],
+			auth: callback => {
+				const fetchToken = async () => {
+					try {
+						callback({ token: await getToken() });
+					} catch {
+						// Token vazio: o servidor rejeita como TOKEN_INVALID e o
+						// `connect_error` abaixo reflete o erro no status.
+						callback({ token: "" });
+					}
+				};
+				void fetchToken();
+			},
+		});
+
+		socket.on("connect", () => {
+			setStatus("connected");
+			socket.emit(SUBSCRIBE_EVENT, subscription);
+		});
+		socket.on("disconnect", () => setStatus("disconnected"));
+		socket.on("connect_error", () => setStatus("error"));
+		socket.io.on("reconnect_attempt", () => setStatus("reconnecting"));
+		socket.on(REALTIME_CHANNEL, (event: ClientEvent) => {
+			if (event.type !== "order.updated") return;
+			setEvents(prev => [event, ...prev].slice(0, 20));
+		});
+
+		return () => {
+			socket.emit(UNSUBSCRIBE_EVENT, subscription);
+			socket.close();
+		};
+	}, []);
 
 	return (
-		<section>
-			<h2>Notificações recebidas</h2>
+		<main style={{ fontFamily: "system-ui, sans-serif", padding: "2rem", maxWidth: 640 }}>
+			<h1>Realtime Events — Playground</h1>
 			<p>
-				Conexão: <StatusBadge />
+				Demonstra o pipeline completo: webhook PHP (simulado por <code>pnpm emit</code>) → servidor
+				Socket.IO → este front.
 			</p>
-			<p>
-				Simule uma notificação do webhook PHP rodando, em outro terminal:
-				<br />
-				<code>pnpm emit --type order.updated --orderId {DEMO_ORDER_ID}</code>
-			</p>
-			{events.length === 0 ? (
+			<section>
+				<h2>Notificações recebidas</h2>
 				<p>
-					<em>Nenhuma notificação recebida ainda.</em>
+					Conexão: <span data-status={status}>{status}</span>
 				</p>
-			) : (
-				<ul>
-					{events.map(event => (
-						<li key={event.id}>
-							<strong>{event.type}</strong> — {event.occurredAt}
-							<pre>{JSON.stringify(event.payload, null, 2)}</pre>
-						</li>
-					))}
-				</ul>
-			)}
-		</section>
-	);
-}
-
-export function App() {
-	return (
-		<RealtimeProvider url={SERVER_URL} getToken={getToken}>
-			<main style={{ fontFamily: "system-ui, sans-serif", padding: "2rem", maxWidth: 640 }}>
-				<h1>Realtime Events — Playground</h1>
 				<p>
-					Demonstra o pipeline completo: webhook PHP (simulado por <code>pnpm emit</code>) → servidor
-					Socket.IO → este front React.
+					Simule uma notificação do webhook PHP rodando, em outro terminal:
+					<br />
+					<code>pnpm emit --type order.updated --orderId {DEMO_ORDER_ID}</code>
 				</p>
-				<OrderWatcher />
-			</main>
-		</RealtimeProvider>
+				{events.length === 0 ? (
+					<p>
+						<em>Nenhuma notificação recebida ainda.</em>
+					</p>
+				) : (
+					<ul>
+						{events.map(event => (
+							<li key={event.id}>
+								<strong>{event.type}</strong> — {event.occurredAt}
+								<pre>{JSON.stringify(event.payload, null, 2)}</pre>
+							</li>
+						))}
+					</ul>
+				)}
+			</section>
+		</main>
 	);
 }

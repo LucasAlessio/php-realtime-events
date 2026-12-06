@@ -1,7 +1,7 @@
 # realtime-events
 
 Servidor de notificações em tempo real (Socket.IO) que liga um webhook PHP
-ao front React da aplicação: o PHP recebe uma notificação do parceiro,
+aos fronts dos parceiros: o PHP recebe uma notificação do parceiro,
 repassa para este servidor, e o servidor entrega para as sessões de
 navegador certas — sem que o usuário precise dar reload na página.
 
@@ -21,7 +21,7 @@ servidor, autenticação ou roteamento.
                                                   │
                                      SocketIoPublisher (adapter)
                                                   │
-                                          [navegadores React]
+                                          [navegadores]
 ```
 
 - **`packages/contracts`** — catálogo de tipos de notificação (Zod), o
@@ -29,10 +29,8 @@ servidor, autenticação ou roteamento.
 - **`apps/server`** — servidor Socket.IO. Domínio (`core/`) não sabe que
   existe HTTP nem WebSocket; adapters (`http/`, `realtime/`, `adapters/`)
   plugam nas portas do domínio.
-- **`packages/client-react`** — `RealtimeProvider` + hooks
-  (`useRealtimeEvent`, `useEntitySubscription`, `useRealtimeStatus`) para o
-  front React consumir.
-- **`apps/playground`** — app React mínimo + script `pnpm emit` que simula
+- **`apps/playground`** — app React mínimo (implementação de referência
+  de um consumidor, com `socket.io-client` puro) + script `pnpm emit` que simula
   o webhook PHP, para testar o pipeline inteiro sem depender do PHP.
 
 Decisões de design (autenticação por JWT curto, salas hierárquicas por
@@ -61,7 +59,7 @@ Outros comandos úteis:
 pnpm test        # unitários + integração (sobe o servidor real numa porta efêmera)
 pnpm typecheck
 pnpm lint
-pnpm build        # compila contracts, client-react e server
+pnpm build        # compila contracts e server
 ```
 
 ## Contrato de ingestão (`POST /internal/emit`)
@@ -156,7 +154,7 @@ curl_exec($ch);
 
 ## Autenticação do front
 
-O React se conecta usando um JWT curto (HS256, TTL de 10 min) que **o PHP
+O front se conecta usando um JWT curto (HS256, TTL de 10 min) que **o PHP
 emite** — este servidor só valida. Implemente um endpoint no PHP:
 
 ```
@@ -176,47 +174,49 @@ decodificados** desse valor — não com a string base64 em si
 servidor decodifica da mesma forma por padrão; veja `JWT_SECRET_ENCODING` em
 `.env.example` para desativar isso caso o segredo seja texto puro.
 
-No front:
+No front, cada parceiro implementa o consumidor com a lib que preferir
+(não há SDK de cliente neste repositório). O protocolo é:
 
-```tsx
-import { RealtimeProvider } from "@realtime-events/client-react";
+- Conecte com `socket.io-client` passando o JWT em `auth.token`. Use
+  `auth` como função, para buscar um token novo a cada (re)conexão — nunca
+  guarde um token fixo, ele expira em minutos.
+- Escute o evento `realtime:event`. Todos os tipos de notificação chegam
+  nele; filtre por `event.type`.
+- Para receber eventos de uma entidade, emita
+  `realtime:subscribe` com `{ entityType, entityId }` (e
+  `realtime:unsubscribe` para sair). Salas não sobrevivem à reconexão:
+  reassine a cada `connect`.
 
-async function getToken() {
-	const res = await fetch("/api/realtime/token");
-	const { token } = await res.json();
-	return token;
-}
+```ts
+import { io } from "socket.io-client";
 
-<RealtimeProvider url="https://realtime.example.com" getToken={getToken}>
-	<App />
-</RealtimeProvider>;
+const socket = io("https://realtime.example.com", {
+	auth: async callback => {
+		const res = await fetch("/api/realtime/token");
+		const { token } = await res.json();
+		callback({ token });
+	},
+});
+
+socket.on("connect", () => {
+	socket.emit("realtime:subscribe", { entityType: "order", entityId: 123 });
+});
+
+socket.on("realtime:event", event => {
+	if (event.type === "order.updated") refetchOrder(event.payload.orderId);
+});
 ```
 
-`getToken` é chamado a cada tentativa de conexão/reconexão — nunca guarde
-um token fixo, ele expira em minutos.
-
-Para assinar/atualizar uma parte específica da tela:
-
-```tsx
-import { useRealtimeEvent, useEntitySubscription } from "@realtime-events/client-react";
-
-function OrderPanel({ orderId }: { orderId: number }) {
-	useEntitySubscription("order", orderId); // entra na sala da entidade
-
-	useRealtimeEvent("order.updated", event => {
-		if (event.payload.orderId === orderId) refetchOrder();
-	});
-
-	// ...
-}
-```
+Os tipos TypeScript do envelope (`ClientEvent`) e as constantes dos nomes
+de evento estão em `@realtime-events/contracts`. `apps/playground/src/App.tsx`
+tem uma implementação de referência completa.
 
 ## Adicionando um novo tipo de notificação
 
 Caminho preferido: a skill `/new-event`
 (`.claude/skills/new-event/SKILL.md`) entrevista você sobre os campos do
 payload e as regras de audiência, e gera o arquivo do evento, o registro, um
-teste, um envelope de exemplo, docs com snippet PHP + React, e prova a
+teste, um envelope de exemplo, docs com snippet PHP + front, e prova a
 entrega ponta a ponta contra o servidor real.
 
 Passo a passo manual, caso não esteja usando a skill:
@@ -247,8 +247,8 @@ Passo a passo manual, caso não esteja usando a skill:
 3. Rode `pnpm build` (ou `pnpm --filter @realtime-events/contracts dev` em watch).
 
 Nada mais muda: o servidor valida automaticamente contra o schema
-registrado (tipo desconhecido = `422`), e o front assina com
-`useRealtimeEvent("invoice.paid", handler)`.
+registrado (tipo desconhecido = `422`), e o front recebe o evento em
+`realtime:event` com `type === "invoice.paid"`.
 
 ## Escalando para múltiplos nós
 

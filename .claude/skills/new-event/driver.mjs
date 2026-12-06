@@ -279,14 +279,16 @@ curl_setopt_array($ch, [
 curl_exec($ch);
 \`\`\`
 
-## Consumir no front (React)
+## Consumir no front
 
-\`\`\`tsx
-import { useRealtimeEvent } from "@realtime-events/client-react";
-import type { ${pascal}Payload } from "@realtime-events/contracts";
+\`\`\`ts
+import type { ClientEvent, ${pascal}Payload } from "@realtime-events/contracts";
 
-useRealtimeEvent<${pascal}Payload>("${spec.type}", (event) => {
-  // event.payload é ${pascal}Payload; event.audience NUNCA chega aqui
+// \`socket\` é a conexão socket.io-client do parceiro (ver README).
+socket.on("realtime:event", (event: ClientEvent) => {
+  if (event.type !== "${spec.type}") return;
+  const payload = event.payload as ${pascal}Payload;
+  // event.audience NUNCA chega aqui
   // (o servidor remove antes de publicar — registry.toClientEvent).
 });
 \`\`\`

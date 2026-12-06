@@ -1,6 +1,6 @@
 ---
 name: new-event
-description: Scaffold a new realtime notification type end-to-end — interviews the developer for the payload shape and audience rules, then generates the contracts event file, registry patch, unit test, sample envelope, PHP/React docs, and proves delivery against the real server. Use when asked to add/create a new event, notification type, or webhook payload type in this project.
+description: Scaffold a new realtime notification type end-to-end — interviews the developer for the payload shape and audience rules, then generates the contracts event file, registry patch, unit test, sample envelope, PHP/frontend docs, and proves delivery against the real server. Use when asked to add/create a new event, notification type, or webhook payload type in this project.
 ---
 
 Guided scaffolding for a new notification `type` in this project's
@@ -98,7 +98,7 @@ This generates, all commented in Portuguese to match the codebase:
 | `packages/contracts/src/events/<kebab>.ts`      | `<camel>PayloadSchema`, `export type <Pascal>Payload`, `<camel>Event = defineEvent(...)`                                                                    |
 | `packages/contracts/src/events/<kebab>.test.ts` | valid sample parses; an invalid payload is rejected; type is registered                                                                                     |
 | `.claude/skills/new-event/samples/<kebab>.json` | a complete, valid envelope — used by `verify` and as the exact reference for the PHP side                                                                   |
-| `docs/events/<kebab>.md`                        | payload field table, the resulting room names, the sample envelope, a ready PHP `curl`+HMAC snippet, and a `useRealtimeEvent<Pascal Payload>` React snippet |
+| `docs/events/<kebab>.md`                        | payload field table, the resulting room names, the sample envelope, a ready PHP `curl`+HMAC snippet, and a plain `socket.io-client` consumer snippet |
 | `packages/contracts/src/events/index.ts`        | patched in place: import + `.register(...)` + `export *`, re-sorted alphabetically and reformatted with `eslint --fix`                                      |
 
 If the type is already registered, `scaffold` fails loudly and writes
@@ -169,7 +169,7 @@ deliberately does **not** touch:
 - The PHP side that actually posts to `/internal/emit` — the generated doc
   has the exact envelope and a working `curl` snippet, but wiring the real
   trigger in PHP is out of scope here.
-- Any UI beyond the one `useRealtimeEvent` call point printed in the doc —
+- Any UI beyond the one `socket.on("realtime:event")` consumer snippet printed in the doc —
   what the frontend _does_ with the event is product logic.
 - Business rules a Zod schema can't express (cross-field invariants, DB
   lookups) — say so if the interview surfaces one; it belongs in application
