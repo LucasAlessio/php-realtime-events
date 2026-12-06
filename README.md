@@ -186,6 +186,9 @@ No front, cada parceiro implementa o consumidor com a lib que preferir
   `realtime:subscribe` com `{ entityType, entityId }` (e
   `realtime:unsubscribe` para sair). Salas não sobrevivem à reconexão:
   reassine a cada `connect`.
+- Um socket entra em uma sala uma vez só, sem contagem. Um único
+  `realtime:unsubscribe` tira o socket da sala, mesmo que outra parte da
+  tela ainda precise dela. Veja [Salas compartilhadas](#salas-compartilhadas).
 
 ```ts
 import { io } from "socket.io-client";
@@ -256,6 +259,45 @@ compatível com o servidor:
 Os tipos TypeScript do envelope (`ClientEvent`) e as constantes dos nomes
 de evento estão em `@realtime-events/contracts`. `apps/playground/src/App.tsx`
 tem uma implementação de referência completa.
+
+### Salas compartilhadas
+
+Se duas partes da tela assinam a mesma entidade no mesmo socket, conte as
+assinaturas no front. Emita `realtime:subscribe` só na primeira assinatura
+e `realtime:unsubscribe` só quando a última sair:
+
+```js
+const subscriptions = new Map(); // "order:123" → { payload, count }
+
+function subscribe(entityType, entityId) {
+	const key = `${entityType}:${entityId}`;
+	const payload = { entityType, entityId };
+	const entry = subscriptions.get(key) ?? { payload, count: 0 };
+	entry.count += 1;
+	subscriptions.set(key, entry);
+	if (entry.count === 1 && socket.connected) {
+		socket.emit("realtime:subscribe", payload);
+	}
+
+	return () => {
+		entry.count -= 1;
+		if (entry.count === 0) {
+			subscriptions.delete(key);
+			socket.emit("realtime:unsubscribe", payload);
+		}
+	};
+}
+
+// Salas não sobrevivem à reconexão: reassine todas as salas ativas.
+socket.on("connect", () => {
+	for (const { payload } of subscriptions.values()) {
+		socket.emit("realtime:subscribe", payload);
+	}
+});
+```
+
+Sem esta contagem, o primeiro componente que sai da tela tira o socket da
+sala, e os outros componentes param de receber os eventos.
 
 ## Adicionando um novo tipo de notificação
 
