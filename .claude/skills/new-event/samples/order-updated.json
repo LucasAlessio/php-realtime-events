@@ -1,0 +1,17 @@
+{
+	"id": "9a93733a-bee3-434b-a145-4d26deb4ae87",
+	"type": "order.updated",
+	"v": 1,
+	"occurredAt": "2026-12-05T12:00:00.000Z",
+	"audience": {
+		"tenantId": "7",
+		"entity": {
+			"type": "order",
+			"id": 123
+		}
+	},
+	"payload": {
+		"orderId": 123,
+		"status": "paid"
+	}
+}

@@ -189,12 +189,12 @@ deliberately does **not** touch:
   `ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL`; only `apps/server/node_modules/.bin/tsx`
   and `apps/playground/node_modules/.bin/tsx` exist. `driver.mjs verify`
   already calls the right one.
-- **`apps/server/scripts/` isn't in `apps/server/tsconfig.json`'s
-  `include`.** That tsconfig has `rootDir: "src"` because it doubles as the
-  build config (`tsc -p tsconfig.json` → `dist/`); adding `scripts` there
-  would break the build. So `pnpm typecheck` does **not** typecheck
-  `verify-event.mts` — its real proof is that `driver.mjs verify` actually
-  runs it successfully, not a green typecheck.
+- **`verify-event.mts` is typechecked, but not built.**
+  `apps/server/tsconfig.json` (no emit) includes `src`, `tests` and
+  `scripts`, so `pnpm typecheck` catches type errors in the script. The
+  build uses `apps/server/tsconfig.build.json`, which compiles only `src`
+  to `dist/`. A green typecheck is not the whole proof: `driver.mjs verify`
+  must still run the script successfully.
 - **`pnpm emit --file <path>` resolves `<path>` from the repo root, not the
   process cwd.** `pnpm --filter @realtime-events/playground run emit`
   changes cwd to `apps/playground` before the script runs, and `INIT_CWD`
