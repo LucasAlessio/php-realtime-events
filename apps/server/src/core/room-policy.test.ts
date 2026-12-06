@@ -57,6 +57,6 @@ describe("roomForSubscription", () => {
 
 	it("never lets the entity pick another tenant", () => {
 		const room = roomForSubscription({ tenantId: "acme", userId: "42" }, { type: "tenant:evil:order", id: 1 });
-		expect(room.startsWith("tenant:acme:")).toBe(true);
+		expect(room).toBe("tenant:acme:tenant:evil:order:1");
 	});
 });

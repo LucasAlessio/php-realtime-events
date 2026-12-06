@@ -158,6 +158,23 @@ describe("realtime pipeline (integration)", () => {
 		await expect(noEventPromise).resolves.toBeUndefined();
 	});
 
+	it("broadcasts to every client of the tenant when the audience has only tenantId", async () => {
+		const clientUser12 = await connectClient(server.port, await signToken({ sub: "12", tenantId: "7" }));
+		const clientUser13 = await connectClient(server.port, await signToken({ sub: "13", tenantId: "7" }));
+		const clientOtherTenant = await connectClient(server.port, await signToken({ sub: "12", tenantId: "9" }));
+		clients.push(clientUser12, clientUser13, clientOtherTenant);
+
+		const user12Promise = waitForEvent(clientUser12);
+		const user13Promise = waitForEvent(clientUser13);
+		const noEventPromise = expectNoEvent(clientOtherTenant);
+
+		await postEmit(server.port, baseEnvelope({ audience: { tenantId: "7" } }));
+
+		await expect(user12Promise).resolves.toBeDefined();
+		await expect(user13Promise).resolves.toBeDefined();
+		await expect(noEventPromise).resolves.toBeUndefined();
+	});
+
 	it("rejects an incorrectly signed request with 401 and delivers nothing", async () => {
 		const token = await signToken({ sub: "12", tenantId: "7" });
 		const client = await connectClient(server.port, token);
