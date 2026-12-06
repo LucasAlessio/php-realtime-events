@@ -104,9 +104,17 @@ Ports & Adapters. The domain layer doesn't know HTTP or Socket.IO exist.
     - `core/dispatch-event.ts` — the single use case: takes a validated
       envelope, resolves target rooms, publishes via the `EventPublisher`
       port, strips `audience` before it reaches the client.
-    - `core/resolve-rooms.ts` — audience → room-name translation. Rooms are
-      always tenant-scoped (`tenant:{id}`, `tenant:{id}:user:{id}`,
-      `tenant:{id}:{entityType}:{entityId}`). **Important precedence rule**:
+    - `core/room-policy.ts` — the room policy, and the only place that
+      knows room-name formats (the `tenantRoom`/`userRoom`/`entityRoom`
+      helpers are private). It also defines `Identity` (`{ tenantId, userId }`
+      from the token; `realtime/types.ts`'s `AuthenticatedSocketData` is an
+      alias). It answers three questions: `roomsForAudience(audience)`
+      (used by `dispatchEvent`), `roomsOnConnect(identity)` (tenant + user
+      rooms, joined by the gateway) and `roomForSubscription(identity, entity)`
+      (always uses the identity's tenant). Don't build a room name anywhere
+      else. Rooms are always tenant-scoped (`tenant:{id}`,
+      `tenant:{id}:user:{id}`, `tenant:{id}:{entityType}:{entityId}`).
+      **Important precedence rule** in `roomsForAudience`:
       `userIds` and `entity` are additive and narrow the audience; the
       tenant-wide broadcast room is only used as a fallback when _neither_
       is present. (This was a real bug caught by the integration test —
@@ -126,8 +134,9 @@ Ports & Adapters. The domain layer doesn't know HTTP or Socket.IO exist.
       the `SocketIoPublisher` (`io.to(rooms).emit(...)`). Also where the
       Redis adapter gets attached if `REDIS_URL` is set.
     - `realtime/subscriptions.ts` — `realtime:subscribe`/`realtime:unsubscribe`
-      handlers for entity rooms. Room names are always server-constructed
-      with the token's `tenantId` prefix — the client picks the entity, never
+      handlers for entity rooms. They validate the raw payload, then ask
+      `roomForSubscription` for the room, which always uses the token's
+      `tenantId` prefix — the client picks the entity, never
       the tenant, so cross-tenant subscription isn't reachable even in
       principle.
     - `realtime-server.ts` — `createRealtimeServer(opts)` is the only place
