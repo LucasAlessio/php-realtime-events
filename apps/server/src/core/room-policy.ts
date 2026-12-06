@@ -38,19 +38,17 @@ function entityRoom(tenantId: string | number, entityType: string, entityId: str
  */
 export function roomsForAudience(audience: Audience): string[] {
 	const rooms = new Set<string>();
-	const hasUserIds = Boolean(audience.userIds && audience.userIds.length > 0);
+	const userIds = audience.userIds ?? [];
 
-	if (hasUserIds) {
-		for (const userId of audience.userIds ?? []) {
-			rooms.add(userRoom(audience.tenantId, userId));
-		}
+	for (const userId of userIds) {
+		rooms.add(userRoom(audience.tenantId, userId));
 	}
 
 	if (audience.entity) {
 		rooms.add(entityRoom(audience.tenantId, audience.entity.type, audience.entity.id));
 	}
 
-	if (!hasUserIds && !audience.entity) {
+	if (userIds.length === 0 && !audience.entity) {
 		rooms.add(tenantRoom(audience.tenantId));
 	}
 
