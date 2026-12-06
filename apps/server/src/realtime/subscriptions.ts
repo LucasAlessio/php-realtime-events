@@ -33,13 +33,16 @@ export function registerSubscriptionHandlers(
 	socket: Socket<any, any, any, AuthenticatedSocketData>,
 	deps: SubscriptionDeps,
 ): void {
+	const roomFor = (payload: SubscribePayload) =>
+		roomForSubscription(socket.data, { type: payload.entityType, id: payload.entityId });
+
 	socket.on(SUBSCRIBE_EVENT, (payload: unknown, ack?: Ack) => {
 		if (!isSubscribePayload(payload)) {
 			ack?.({ ok: false, error: "invalid_payload" });
 
 			return;
 		}
-		const room = roomForSubscription(socket.data, { type: payload.entityType, id: payload.entityId });
+		const room = roomFor(payload);
 		void socket.join(room);
 		deps.logger.info("socket subscribed", { socketId: socket.id, room });
 		ack?.({ ok: true });
@@ -51,7 +54,7 @@ export function registerSubscriptionHandlers(
 
 			return;
 		}
-		const room = roomForSubscription(socket.data, { type: payload.entityType, id: payload.entityId });
+		const room = roomFor(payload);
 		void socket.leave(room);
 		deps.logger.info("socket unsubscribed", { socketId: socket.id, room });
 		ack?.({ ok: true });

@@ -1,5 +1,8 @@
 import type { Audience } from "@realtime-events/contracts";
 
+/** A entidade de negócio de uma sala: o mesmo formato de `Audience.entity`. */
+type EntityRef = NonNullable<Audience["entity"]>;
+
 /** A identidade autenticada de uma conexão: o tenant e o usuário, lidos
  * dos claims do token. */
 export interface Identity {
@@ -67,6 +70,6 @@ export function roomsOnConnect(identity: Identity): string[] {
  * entidade, nunca o tenant, então não existe caminho para assinar dados de
  * outro tenant.
  */
-export function roomForSubscription(identity: Identity, entity: { type: string; id: string | number }): string {
+export function roomForSubscription(identity: Identity, entity: EntityRef): string {
 	return entityRoom(identity.tenantId, entity.type, entity.id);
 }
