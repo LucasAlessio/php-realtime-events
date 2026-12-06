@@ -207,6 +207,52 @@ socket.on("realtime:event", event => {
 });
 ```
 
+Sem bundler (JS vanilla), carregue o cliente pela tag `<script>`. O próprio
+servidor entrega o arquivo em `/socket.io/socket.io.js`, com a versão
+compatível com o servidor:
+
+```html
+<span id="realtime-status">connecting</span>
+
+<script src="https://realtime.example.com/socket.io/socket.io.js"></script>
+<script>
+	const statusEl = document.getElementById("realtime-status");
+
+	const socket = io("https://realtime.example.com", {
+		auth: async callback => {
+			try {
+				const res = await fetch("/api/realtime/token");
+				const { token } = await res.json();
+				callback({ token });
+			} catch {
+				// Token vazio: o servidor rejeita e dispara `connect_error`.
+				callback({ token: "" });
+			}
+		},
+	});
+
+	socket.on("connect", () => {
+		statusEl.textContent = "connected";
+		// Salas não sobrevivem à reconexão: reassine a cada `connect`.
+		socket.emit("realtime:subscribe", { entityType: "order", entityId: 123 });
+	});
+
+	socket.on("disconnect", () => {
+		statusEl.textContent = "disconnected";
+	});
+
+	socket.on("connect_error", err => {
+		// err.data.code é TOKEN_EXPIRED ou TOKEN_INVALID.
+		statusEl.textContent = `error: ${err.data?.code ?? err.message}`;
+	});
+
+	socket.on("realtime:event", event => {
+		if (event.type !== "order.updated") return;
+		console.log("pedido atualizado", event.payload.orderId, event);
+	});
+</script>
+```
+
 Os tipos TypeScript do envelope (`ClientEvent`) e as constantes dos nomes
 de evento estão em `@realtime-events/contracts`. `apps/playground/src/App.tsx`
 tem uma implementação de referência completa.
