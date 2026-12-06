@@ -3,7 +3,7 @@ import type { Server as HttpServer } from "node:http";
 import { Server as SocketIoServer, type DefaultEventsMap } from "socket.io";
 import { createRedisAdapter } from "../adapters/redis.js";
 import type { EventPublisher } from "../core/publisher.js";
-import { tenantRoom, userRoom } from "../core/resolve-rooms.js";
+import { roomsOnConnect } from "../core/room-policy.js";
 import type { Logger } from "../logger.js";
 import { createAuthMiddleware } from "./auth.js";
 import { registerSubscriptionHandlers } from "./subscriptions.js";
@@ -49,8 +49,7 @@ export async function createGateway(deps: CreateGatewayDeps): Promise<Gateway> {
 	io.on("connection", socket => {
 		const { tenantId, userId } = socket.data;
 
-		void socket.join(tenantRoom(tenantId));
-		void socket.join(userRoom(tenantId, userId));
+		void socket.join(roomsOnConnect(socket.data));
 
 		deps.logger.info("socket connected", { socketId: socket.id, tenantId, userId });
 

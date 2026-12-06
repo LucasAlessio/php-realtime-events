@@ -232,7 +232,7 @@ ${fieldRows}
 \`audience.tenantId\` é sempre obrigatório. \`userIds\` e \`entity\` são
 **aditivos** e restringem a entrega — a sala do tenant inteiro só é usada
 como fallback quando nem um nem outro está presente (ver
-\`apps/server/src/core/resolve-rooms.ts\`). Para este evento, o servidor
+\`apps/server/src/core/room-policy.ts\`). Para este evento, o servidor
 publica em:
 
 ${rooms.map(r => `- ${r}`).join("\n")}

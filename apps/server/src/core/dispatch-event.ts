@@ -2,7 +2,7 @@ import type { EnvelopeBase } from "@realtime-events/contracts";
 import { registry } from "@realtime-events/contracts";
 import type { Logger } from "../logger.js";
 import type { EventPublisher } from "./publisher.js";
-import { resolveRooms } from "./resolve-rooms.js";
+import { roomsForAudience } from "./room-policy.js";
 
 export interface DispatchEventDeps {
 	publisher: EventPublisher;
@@ -19,7 +19,7 @@ export interface DispatchEventDeps {
  * esta função.
  */
 export async function dispatchEvent(envelope: EnvelopeBase, deps: DispatchEventDeps): Promise<void> {
-	const rooms = resolveRooms(envelope.audience);
+	const rooms = roomsForAudience(envelope.audience);
 	const clientEvent = registry.toClientEvent(envelope);
 
 	deps.logger.info("dispatching event", {

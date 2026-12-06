@@ -1,6 +1,6 @@
 import { SUBSCRIBE_EVENT, UNSUBSCRIBE_EVENT, type SubscribePayload } from "@realtime-events/contracts";
 import type { Socket } from "socket.io";
-import { entityRoom } from "../core/resolve-rooms.js";
+import { roomForSubscription } from "../core/room-policy.js";
 import type { Logger } from "../logger.js";
 import type { AuthenticatedSocketData } from "./types.js";
 
@@ -24,9 +24,8 @@ function isSubscribePayload(value: unknown): value is SubscribePayload {
 
 /**
  * Registra os handlers de `realtime:subscribe` / `realtime:unsubscribe`
- * para uma conexão já autenticada. A sala de entidade é SEMPRE prefixada
- * pelo `tenantId` do token — o cliente escolhe a entidade, nunca o tenant,
- * então não existe caminho para assinar dados de outro tenant (v1: os
+ * para uma conexão já autenticada. Valida o payload bruto e delega o nome
+ * da sala a `roomForSubscription`, que usa sempre o tenant do token (v1: os
  * claims do JWT bastam, sem callback de autorização por registro).
  */
 export function registerSubscriptionHandlers(
@@ -34,13 +33,16 @@ export function registerSubscriptionHandlers(
 	socket: Socket<any, any, any, AuthenticatedSocketData>,
 	deps: SubscriptionDeps,
 ): void {
+	const roomFor = (payload: SubscribePayload) =>
+		roomForSubscription(socket.data, { type: payload.entityType, id: payload.entityId });
+
 	socket.on(SUBSCRIBE_EVENT, (payload: unknown, ack?: Ack) => {
 		if (!isSubscribePayload(payload)) {
 			ack?.({ ok: false, error: "invalid_payload" });
 
 			return;
 		}
-		const room = entityRoom(socket.data.tenantId, payload.entityType, payload.entityId);
+		const room = roomFor(payload);
 		void socket.join(room);
 		deps.logger.info("socket subscribed", { socketId: socket.id, room });
 		ack?.({ ok: true });
@@ -52,7 +54,7 @@ export function registerSubscriptionHandlers(
 
 			return;
 		}
-		const room = entityRoom(socket.data.tenantId, payload.entityType, payload.entityId);
+		const room = roomFor(payload);
 		void socket.leave(room);
 		deps.logger.info("socket unsubscribed", { socketId: socket.id, room });
 		ack?.({ ok: true });

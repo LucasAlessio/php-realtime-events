@@ -36,7 +36,7 @@ servidor, autenticação ou roteamento.
 Decisões de design (autenticação por JWT curto, salas hierárquicas por
 tenant, entrega best-effort com refetch no reconnect, etc.) estão
 documentadas nos comentários dos módulos correspondentes, começando por
-`packages/contracts/src/registry.ts` e `apps/server/src/core/resolve-rooms.ts`.
+`packages/contracts/src/registry.ts` e `apps/server/src/core/room-policy.ts`.
 
 ## Como rodar localmente
 
@@ -86,7 +86,7 @@ X-Signature: sha256=<hex de HMAC(secret, "${timestamp}.${rawBody}")>
 - `audience` descreve **quem** recebe (em termos que o PHP já conhece:
   tenant, usuários, entidade). O servidor traduz isso para salas do
   Socket.IO — o PHP nunca decide nomes de sala. Regras de roteamento em
-  `apps/server/src/core/resolve-rooms.ts`.
+  `apps/server/src/core/room-policy.ts`.
 - Aceita lote: `{ "events": [ envelope, envelope, ... ] }`.
 - Resposta `202 { "accepted": n }`. Validação é tudo-ou-nada: se qualquer
   evento do lote falhar, o lote inteiro volta `422` com a lista de erros.
