@@ -2,6 +2,7 @@ import { createServer, type Server as HttpServer, type IncomingMessage, type Ser
 import type { EventPublisher } from "../core/publisher.js";
 import type { Logger } from "../logger.js";
 import { handleIngestRequest } from "./ingest-route.js";
+import { sendJson } from "./send-json.js";
 
 export interface CreateHttpServerDeps {
 	publisher: EventPublisher;
@@ -9,12 +10,6 @@ export interface CreateHttpServerDeps {
 	hmacSecret: string;
 	timestampToleranceSeconds: number;
 	maxBodyBytes: number;
-}
-
-function sendJson(res: ServerResponse, status: number, body: unknown): void {
-	const json = JSON.stringify(body);
-	res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
-	res.end(json);
 }
 
 /**

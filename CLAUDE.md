@@ -120,11 +120,27 @@ Ports & Adapters. The domain layer doesn't know HTTP or Socket.IO exist.
       is present. (This was a real bug caught by the integration test —
       don't reintroduce a version where `entity` alone also broadcasts to
       the whole tenant.)
-    - `http/ingest-route.ts` — `POST /internal/emit` handler. Reads the raw
-      body _before_ JSON-parsing (HMAC in `http/hmac.ts` signs raw bytes,
-      not the reserialized object). Batch validation is all-or-nothing: one
-      bad event in `{ events: [...] }` rejects the whole batch with `422`
-      and per-index errors.
+    - `http/ingest.ts` — the webhook rules, no `node:http` (side effects
+      only through `deps`): `ingest({ rawBody, timestamp?, signature? }, deps)`
+      verifies the HMAC (`http/hmac.ts` signs raw bytes, not the
+      reserialized object), parses JSON, and validates each envelope
+      against the registry. Batch validation is all-or-nothing: one bad
+      event in `{ events: [...] }` rejects the whole batch with `422` and
+      per-index errors. It returns `{ status, body, dispatch }` and never
+      publishes by itself — `dispatch()` publishes the accepted envelopes
+      (best-effort, failures logged) and is a no-op on a rejection. It owns
+      the ingest logs. Unit-tested in `ingest.test.ts`.
+    - `http/ingest-route.ts` — the thin `POST /internal/emit` adapter: reads
+      the raw body with the `maxBodyBytes` limit (`413` /
+      `400 malformed_request` stay here), extracts `x-timestamp` /
+      `x-signature`, calls `ingest`, writes the response, and only then
+      calls `dispatch()` — `dispatchEvent` publishes synchronously, so
+      calling it before the response would reorder "respond, then publish".
+      Known bug (#20): the `413` never reaches the client (`req.destroy()`
+      runs before the response is written); the integration test pins it
+      with `it.fails`.
+    - `http/send-json.ts` — the single `sendJson(res, status, body)`, shared
+      by `http/server.ts` and the ingest adapter.
     - `realtime/auth.ts` — `io.use()` middleware validating the JWT
       (HS256, claims `sub` → `userId`, `tenantId`) and attaching
       `{ tenantId, userId }` to `socket.data`. Distinguishes `TOKEN_EXPIRED`
