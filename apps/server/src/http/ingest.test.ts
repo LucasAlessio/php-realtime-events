@@ -50,11 +50,35 @@ describe("ingest", () => {
 		expect(deps.publish).not.toHaveBeenCalled();
 	});
 
-	it("rejects a signed body that is not JSON with 400 invalid_json", () => {
-		const result = ingest(signed("{not json"), makeDeps());
+	it("rejects a signed body that is not JSON with 400 invalid_json and logs it", () => {
+		const warn = vi.fn();
+		const deps = { ...makeDeps(), logger: { info: vi.fn(), warn, error: vi.fn() } };
+
+		const result = ingest(signed("{not json"), deps);
 
 		expect(result.status).toBe(400);
 		expect(result.body).toEqual({ error: "invalid_json" });
+		expect(warn).toHaveBeenCalledWith("ingest json rejected");
+	});
+
+	it("rejects an empty batch with 422 empty_batch and publishes nothing", () => {
+		const deps = makeDeps();
+
+		const result = ingest(signed({ events: [] }), deps);
+		result.dispatch();
+
+		expect(result.status).toBe(422);
+		expect(result.body).toEqual({ error: "empty_batch" });
+		expect(deps.publish).not.toHaveBeenCalled();
+	});
+
+	it("omits a non-string type from the per-index error", () => {
+		const result = ingest(signed(envelope({ type: 42 })), makeDeps());
+
+		expect(result.status).toBe(422);
+		const [error] = errorsOf(result);
+		expect(error).toBeDefined();
+		expect(error).not.toHaveProperty("type");
 	});
 
 	it("rejects an unknown event type with 422 and a per-index error", () => {
@@ -128,5 +152,15 @@ describe("ingest", () => {
 		expect(deps.publish).toHaveBeenCalledTimes(2);
 		expect(deps.publish).toHaveBeenNthCalledWith(1, ["tenant:7"], expect.objectContaining({ payload: { orderId: 1 } }));
 		expect(deps.publish).toHaveBeenNthCalledWith(2, ["tenant:7"], expect.objectContaining({ payload: { orderId: 2 } }));
+	});
+
+	it("publishes only once when dispatch() is called twice", () => {
+		const deps = makeDeps();
+
+		const result = ingest(signed(envelope()), deps);
+		result.dispatch();
+		result.dispatch();
+
+		expect(deps.publish).toHaveBeenCalledTimes(1);
 	});
 });

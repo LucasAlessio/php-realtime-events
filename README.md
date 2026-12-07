@@ -90,6 +90,7 @@ X-Signature: sha256=<hex de HMAC(secret, "${timestamp}.${rawBody}")>
 - Aceita lote: `{ "events": [ envelope, envelope, ... ] }`.
 - Resposta `202 { "accepted": n }`. Validação é tudo-ou-nada: se qualquer
   evento do lote falhar, o lote inteiro volta `422` com a lista de erros.
+  Um lote vazio (`{ "events": [] }`) volta `422 { "error": "empty_batch" }`.
 - `401` para assinatura inválida ou timestamp fora da janela de tolerância
   (`INGEST_TIMESTAMP_TOLERANCE_SECONDS`, anti-replay).
 - `413` se o corpo passar de `MAX_BODY_BYTES`.

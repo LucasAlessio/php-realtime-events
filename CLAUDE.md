@@ -126,10 +126,12 @@ Ports & Adapters. The domain layer doesn't know HTTP or Socket.IO exist.
       reserialized object), parses JSON, and validates each envelope
       against the registry. Batch validation is all-or-nothing: one bad
       event in `{ events: [...] }` rejects the whole batch with `422` and
-      per-index errors. It returns `{ status, body, dispatch }` and never
+      per-index errors; an empty batch is rejected with `422 empty_batch`.
+      It returns `{ status, body, dispatch }` and never
       publishes by itself — `dispatch()` publishes the accepted envelopes
-      (best-effort, failures logged) and is a no-op on a rejection. It owns
-      the ingest logs. Unit-tested in `ingest.test.ts`.
+      (best-effort, failures logged), is a no-op on a rejection, and only
+      publishes on its first call. It logs every rejection it decides; the
+      route logs the `413` / `400 malformed_request` it decides. Unit-tested in `ingest.test.ts`.
     - `http/ingest-route.ts` — the thin `POST /internal/emit` adapter: reads
       the raw body with the `maxBodyBytes` limit (`413` /
       `400 malformed_request` stay here), extracts `x-timestamp` /

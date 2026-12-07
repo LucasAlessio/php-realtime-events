@@ -63,13 +63,14 @@ async function dispatchOne(envelope: EnvelopeBase, dispatchDeps: DispatchEventDe
 /**
  * Regras do webhook de ingestão, sem `node:http`: verifica o HMAC sobre o
  * corpo cru, faz o parse do JSON, aceita um envelope único ou um batch
- * (`{ events: [] }`) e valida cada envelope no registry. A validação é
- * tudo-ou-nada: um envelope inválido rejeita o batch inteiro com 422 e a
- * lista de erros por índice.
+ * (`{ events: [] }`) e valida cada envelope no registry. Um batch vazio é
+ * rejeitado com 422 `empty_batch`. A validação é tudo-ou-nada: um envelope
+ * inválido rejeita o batch inteiro com 422 e a lista de erros por índice.
  *
  * Nunca publica sozinho. Num 202, `dispatch()` publica os envelopes aceitos
  * (best-effort: uma falha é logada, não propagada); numa rejeição, não faz
- * nada. O adapter chama `dispatch()` depois de responder.
+ * nada. O adapter chama `dispatch()` depois de responder. `dispatch()` é
+ * idempotente: só a primeira chamada publica.
  */
 export function ingest(input: IngestInput, deps: IngestDeps): IngestResult {
 	const signatureResult = verifySignature({
@@ -91,6 +92,8 @@ export function ingest(input: IngestInput, deps: IngestDeps): IngestResult {
 	try {
 		parsedBody = JSON.parse(input.rawBody);
 	} catch {
+		deps.logger.warn("ingest json rejected");
+
 		return { status: 400, body: { error: "invalid_json" }, dispatch: noop };
 	}
 
@@ -102,6 +105,12 @@ export function ingest(input: IngestInput, deps: IngestDeps): IngestResult {
 		? ((parsedBody as Record<string, unknown>).events as unknown[])
 		: [parsedBody];
 
+	if (candidates.length === 0) {
+		deps.logger.warn("ingest empty batch rejected");
+
+		return { status: 422, body: { error: "empty_batch" }, dispatch: noop };
+	}
+
 	const errors: IngestError[] = [];
 	const accepted: EnvelopeBase[] = [];
 
@@ -110,12 +119,12 @@ export function ingest(input: IngestInput, deps: IngestDeps): IngestResult {
 
 		if (!result.ok) {
 			const type = typeof candidate === "object" && candidate !== null
-				? ((candidate as Record<string, unknown>).type as string | undefined)
+				? (candidate as Record<string, unknown>).type
 				: undefined;
 
 			errors.push({
 				index,
-				...(type !== undefined ? { type } : {}),
+				...(typeof type === "string" ? { type } : {}),
 				kind: result.error.kind,
 				message: describeError(result.error),
 			});
@@ -131,10 +140,17 @@ export function ingest(input: IngestInput, deps: IngestDeps): IngestResult {
 		return { status: 422, body: { errors }, dispatch: noop };
 	}
 
+	let dispatched = false;
+
 	return {
 		status: 202,
 		body: { accepted: accepted.length },
 		dispatch: () => {
+			if (dispatched) {
+				return;
+			}
+			dispatched = true;
+
 			const dispatchDeps = { publisher: deps.publisher, logger: deps.logger };
 
 			for (const envelope of accepted) {
