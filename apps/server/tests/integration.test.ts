@@ -21,6 +21,8 @@ const HMAC_SECRET = "integration-test-hmac-secret-value";
 const JWT_SECRET = Buffer.from("integration-test-jwt-secret-value").toString("base64url");
 const jwtKey = Buffer.from(JWT_SECRET, "base64");
 
+const MAX_BODY_BYTES = 1_048_576;
+
 const silentLogger: Logger = { info: () => {}, warn: () => {}, error: () => {} };
 
 async function signToken(claims: { sub: string; tenantId: string }): Promise<string> {
@@ -43,7 +45,7 @@ async function startTestServer(): Promise<TestServer> {
 		jwtKey,
 		corsOrigins: ["http://localhost:5173"],
 		timestampToleranceSeconds: 300,
-		maxBodyBytes: 1_048_576,
+		maxBodyBytes: MAX_BODY_BYTES,
 		logger: silentLogger,
 	});
 	const port = await server.listen(0);
@@ -192,6 +194,17 @@ describe("realtime pipeline (integration)", () => {
 		expect(response.status).toBe(422);
 		const body = (await response.json()) as { errors: Array<{ kind: string }> };
 		expect(body.errors[0]?.kind).toBe("unknown_type");
+	});
+
+	// Bug conhecido (#20): `readRawBody` chama `req.destroy()` antes de o
+	// adapter escrever o 413, e o cliente recebe "other side closed" em vez
+	// da resposta. Tire o `.fails` quando a #20 for corrigida.
+	it.fails("rejects a body larger than maxBodyBytes with 413", async () => {
+		const oversized = baseEnvelope({ payload: { orderId: 123, status: "x".repeat(MAX_BODY_BYTES) } });
+		const response = await postEmit(server.port, oversized);
+
+		expect(response.status).toBe(413);
+		expect(await response.json()).toEqual({ error: "payload_too_large" });
 	});
 
 	it("delivers entity-room events only while subscribed", async () => {
