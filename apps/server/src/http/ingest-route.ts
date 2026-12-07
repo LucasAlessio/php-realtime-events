@@ -113,10 +113,14 @@ export async function handleIngestRequest(
 		rawBody = await readRawBody(req, deps.maxBodyBytes);
 	} catch (error) {
 		if (error instanceof BodyTooLargeError) {
+			deps.logger.warn("ingest body too large", { maxBodyBytes: deps.maxBodyBytes });
 			sendJson(res, 413, { error: "payload_too_large" }, { Connection: "close" });
 
 			return;
 		}
+		deps.logger.warn("ingest request malformed", {
+			error: error instanceof Error ? error.message : String(error),
+		});
 		sendJson(res, 400, { error: "malformed_request" });
 
 		return;
