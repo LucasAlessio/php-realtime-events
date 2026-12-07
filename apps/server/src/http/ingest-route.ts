@@ -8,17 +8,66 @@ export interface IngestRouteDeps extends IngestDeps {
 
 export class BodyTooLargeError extends Error {}
 
+/**
+ * Teto do descarte depois do overflow. O servidor não guarda nenhum byte
+ * acima de `maxBodyBytes`, mas continua a ler (e descartar) o resto do
+ * corpo antes de responder o 413: se o socket fecha com bytes não lidos, o
+ * kernel envia um RST e o cliente perde a resposta. O descarte para no
+ * primeiro teto atingido (bytes ou tempo); depois dele, o 413 sai mesmo
+ * assim e a conexão é encerrada (`Connection: close`). Acima do teto, o
+ * cliente pode receber um RST em vez da resposta: o teto troca essa
+ * garantia por um custo limitado de leitura.
+ */
+const DISCARD_MAX_BYTES = 16 * 1024 * 1024;
+const DISCARD_MAX_MS = 5_000;
+
+function declaredLength(req: IncomingMessage): number | undefined {
+	const value = Number(req.headers["content-length"]);
+
+	return Number.isFinite(value) ? value : undefined;
+}
+
 function readRawBody(req: IncomingMessage, maxBytes: number): Promise<string> {
 	return new Promise((resolve, reject) => {
 		let size = 0;
+		let discarded = 0;
+		let overflowed = false;
+		let discardTimer: NodeJS.Timeout | undefined;
 		const chunks: Buffer[] = [];
 
+		const rejectTooLarge = () => {
+			clearTimeout(discardTimer);
+			req.pause();
+			reject(new BodyTooLargeError());
+		};
+
+		const startDiscard = () => {
+			overflowed = true;
+			chunks.length = 0;
+			discardTimer = setTimeout(rejectTooLarge, DISCARD_MAX_MS).unref();
+		};
+
+		const declared = declaredLength(req);
+
+		if (declared !== undefined && declared > maxBytes) {
+			startDiscard();
+		}
+
 		req.on("data", (chunk: Buffer) => {
+			if (overflowed) {
+				discarded += chunk.length;
+
+				if (discarded > DISCARD_MAX_BYTES) {
+					rejectTooLarge();
+				}
+
+				return;
+			}
+
 			size += chunk.length;
 
 			if (size > maxBytes) {
-				reject(new BodyTooLargeError());
-				req.destroy();
+				startDiscard();
 
 				return;
 			}
@@ -26,8 +75,18 @@ function readRawBody(req: IncomingMessage, maxBytes: number): Promise<string> {
 			chunks.push(chunk);
 		});
 
-		req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
-		req.on("error", reject);
+		req.on("end", () => {
+			if (overflowed) {
+				rejectTooLarge();
+
+				return;
+			}
+			resolve(Buffer.concat(chunks).toString("utf8"));
+		});
+		req.on("error", error => {
+			clearTimeout(discardTimer);
+			reject(error);
+		});
 	});
 }
 
@@ -54,7 +113,7 @@ export async function handleIngestRequest(
 		rawBody = await readRawBody(req, deps.maxBodyBytes);
 	} catch (error) {
 		if (error instanceof BodyTooLargeError) {
-			sendJson(res, 413, { error: "payload_too_large" });
+			sendJson(res, 413, { error: "payload_too_large" }, { Connection: "close" });
 
 			return;
 		}

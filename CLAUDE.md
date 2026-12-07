@@ -136,10 +136,11 @@ Ports & Adapters. The domain layer doesn't know HTTP or Socket.IO exist.
       `x-signature`, calls `ingest`, writes the response, and only then
       calls `dispatch()` — `dispatchEvent` publishes synchronously, so
       calling it before the response would reorder "respond, then publish".
-      Known bug (#20): the `413` never reaches the client (`req.destroy()`
-      runs before the response is written); the integration test pins it
-      with `it.fails`.
-    - `http/send-json.ts` — the single `sendJson(res, status, body)`, shared
+      On overflow it stops buffering but keeps discarding the rest of the
+      body (capped by `DISCARD_MAX_BYTES` / `DISCARD_MAX_MS`) before sending
+      the `413` with `Connection: close` — closing a socket with unread
+      bytes sends a TCP RST and the client loses the response.
+    - `http/send-json.ts` — the single `sendJson(res, status, body, headers?)`, shared
       by `http/server.ts` and the ingest adapter.
     - `realtime/auth.ts` — `io.use()` middleware validating the JWT
       (HS256, claims `sub` → `userId`, `tenantId`) and attaching

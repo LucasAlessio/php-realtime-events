@@ -196,11 +196,16 @@ describe("realtime pipeline (integration)", () => {
 		expect(body.errors[0]?.kind).toBe("unknown_type");
 	});
 
-	// Bug conhecido (#20): `readRawBody` chama `req.destroy()` antes de o
-	// adapter escrever o 413, e o cliente recebe "other side closed" em vez
-	// da resposta. Tire o `.fails` quando a #20 for corrigida.
-	it.fails("rejects a body larger than maxBodyBytes with 413", async () => {
+	it("rejects a body larger than maxBodyBytes with 413", async () => {
 		const oversized = baseEnvelope({ payload: { orderId: 123, status: "x".repeat(MAX_BODY_BYTES) } });
+		const response = await postEmit(server.port, oversized);
+
+		expect(response.status).toBe(413);
+		expect(await response.json()).toEqual({ error: "payload_too_large" });
+	});
+
+	it("rejects a body many times larger than maxBodyBytes with 413", async () => {
+		const oversized = baseEnvelope({ payload: { orderId: 123, status: "x".repeat(MAX_BODY_BYTES * 8) } });
 		const response = await postEmit(server.port, oversized);
 
 		expect(response.status).toBe(413);
